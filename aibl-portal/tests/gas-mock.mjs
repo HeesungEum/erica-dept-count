@@ -43,6 +43,9 @@ export function createWorld() {
     files[f.id] = f;
     return f;
   }
+  // CONFIG.ROOT_FOLDER_ID 에 적힌 폴더가 이미 드라이브에 있다고 가정
+  const cfgRoot = (CODE.match(/ROOT_FOLDER_ID:\s*'([^']*)'/) || [])[1];
+  if (cfgRoot) { const f = makeFolder("AiBL 포털", null); delete folders[f.id]; f.id = cfgRoot; folders[cfgRoot] = f; }
   const DriveApp = {
     createFolder: (n) => makeFolder(n, null),
     getFolderById: (id) => { if (!folders[id]) throw new Error("no folder " + id); return folders[id]; },

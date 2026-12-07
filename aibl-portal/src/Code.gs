@@ -19,7 +19,7 @@ const CONFIG = {
   ALLOWED_DOMAIN: 'hanyang.ac.kr',
   // 파일을 보관할 드라이브 폴더 ID (공유 드라이브 폴더 권장).
   // 폴더 주소 https://drive.google.com/drive/folders/XXXX 의 XXXX 부분. 비워 두면 setup() 이 내 드라이브에 새 폴더를 만듭니다.
-  ROOT_FOLDER_ID: '',
+  ROOT_FOLDER_ID: '1lYIPfeKROsdKnC8VRG2fG_3Ft54dOUpJ',
   PROGRAM: {
     name: '연구실심화실습 AiBL 파일럿 수업',
     currentTerm: '2026-2',
@@ -504,7 +504,7 @@ function toCase_(r) {
 
 /* ───────────── 드라이브 ───────────── */
 function root_() {
-  const id = PropertiesService.getScriptProperties().getProperty('ROOT_FOLDER_ID');
+  const id = CONFIG.ROOT_FOLDER_ID || PropertiesService.getScriptProperties().getProperty('ROOT_FOLDER_ID');
   if (!id) fail_('초기 설정이 필요합니다. 편집기에서 setup 함수를 먼저 실행해 주세요.');
   return DriveApp.getFolderById(id);
 }

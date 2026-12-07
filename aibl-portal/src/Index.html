@@ -45,10 +45,21 @@
 /* 문제 진단: 화면 스크립트 오류나 서버 무응답을 로그인 화면에 표시 */
 window.addEventListener("error", function (e) {
   var g = document.getElementById("gate"), m = document.getElementById("gateMsg");
-  if (g && !g.hidden && m) {
-    m.textContent = "화면 스크립트 오류: " + (e.message || "알 수 없음") + " — Client.html 이 마지막 줄까지 빠짐없이 붙여넣어졌는지 확인해 주세요.";
-    m.className = "gate-msg err";
-  }
+  if (!g || g.hidden || !m) return;
+  var info = "";
+  try {
+    var ss = document.getElementsByTagName("script"), s = ss[ss.length - 1];
+    var lines = String(s.text || "").split("\n");
+    var tok = (String(e.message || "").match(/'([^']+)'/) || [])[1];
+    var hits = [];
+    for (var i = 0; i < lines.length && hits.length < 3; i++) {
+      if (tok && lines[i].indexOf(tok) >= 0) hits.push((i + 1) + "번째 줄: " + lines[i].replace(/^\s+/, "").slice(0, 160));
+    }
+    info = "\n\n[진단] 오류 위치 " + e.lineno + "행 · 받은 Client.html " + lines.length + "줄(정상 797줄)" + (hits.length ? "\n" + hits.join("\n") : "");
+  } catch (x) { /* 진단 실패는 무시 */ }
+  m.textContent = "화면 스크립트 오류: " + (e.message || "알 수 없음") + " — Client.html 이 마지막 줄까지 빠짐없이 붙여넣어졌는지 확인해 주세요." + info;
+  m.style.whiteSpace = "pre-wrap"; m.style.textAlign = "left"; m.style.fontSize = "13px";
+  m.className = "gate-msg err";
 });
 setTimeout(function () {
   var g = document.getElementById("gate"), m = document.getElementById("gateMsg");

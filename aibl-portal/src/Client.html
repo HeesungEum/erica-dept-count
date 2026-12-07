@@ -751,7 +751,7 @@ async function renderAdmin() {
         c.shortfallReason || "", c.submitted ? "Y" : "N", c.submittedAt || "", c.reviewStatus || "", c.reviewNote || ""];
     });
     const cell = (v) => { const s = String(v ?? ""); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
-    const csv = "﻿" + [head, ...lines].map((r) => r.map(cell).join(",")).join("\r\n");
+    const csv = "\ufeff" + [head, ...lines].map((r) => r.map(cell).join(",")).join("\r\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
     a.download = `AiBL_제출현황_${$("#tFilter").value || "전체"}.csv`;

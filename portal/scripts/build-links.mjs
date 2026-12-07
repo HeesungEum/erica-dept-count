@@ -4,7 +4,7 @@
 //  - 항목에 "login": true/false 를 직접 적으면 자동 판별 대신 그 값을 씁니다.
 //  - 판별: 페이지 HTML과 같은 사이트의 JS 파일(+ Firebase Auth 등 외부 인증 SDK import 여부)을 받아
 //          구글 로그인 코드(GoogleAuthProvider, signInWithPopup/Redirect + google.com, Google Identity Services 등)를 찾습니다.
-//          접속 시 accounts.google.com 으로 바로 이동하는 경우도 로그인 필요로 봅니다.
+//          접속 시 accounts.google.com 으로 바로 이동하는 경우, 도메인 전용 Apps Script 웹앱 주소도 로그인 필요로 봅니다.
 //  - 페이지에 접속하지 못하면 이전 배포 결과(public/links.json)의 값을 그대로 유지합니다.
 //
 // 실행: node scripts/build-links.mjs   (portal 폴더에서)
@@ -72,6 +72,9 @@ function scriptRefs(text, base) {
 }
 
 async function detect(url) {
+  // Google Workspace 도메인 전용 Apps Script 웹앱 (script.google.com/a/macros/<도메인>/...) 은 주소만으로 로그인 필요
+  const ws = url.match(/^https:\/\/script\.google\.com\/a\/macros\/([^/]+)\//);
+  if (ws) return { login: true, evidence: `${ws[1]} 도메인 전용 Apps Script 웹앱` };
   const origin = new URL(url).origin;
   const first = await get(url);
   if (!first.ok) throw new Error(`HTTP ${first.status}`);

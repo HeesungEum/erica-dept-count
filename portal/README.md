@@ -8,7 +8,7 @@ Firebase 프로젝트 `erica-curriculum`의 `erica-edu-portal` 사이트 → htt
    ```json
    { "title": "페이지 이름", "desc": "한 줄 설명", "url": "https://...", "icon": "survey", "color": "green" }
    ```
-   - `icon`: compass, tree, chip, route, survey, book, count, link (없으면 link)
+   - `icon`: compass, tree, chip, route, survey, book, count, dashboard, link (없으면 link)
    - `color`: blue, gold, green, violet
 2. `portal` 폴더에서 배포합니다.
    ```bash
@@ -16,7 +16,8 @@ Firebase 프로젝트 `erica-curriculum`의 `erica-edu-portal` 사이트 → htt
    ```
 
 배포 직전에 `scripts/build-links.mjs`가 자동 실행되어 각 URL에 접속하고,
-구글 로그인 코드(Firebase `GoogleAuthProvider`, Google Identity Services 등)가 있으면
+구글 로그인 코드(Firebase `GoogleAuthProvider`, Google Identity Services 등)가 있거나
+도메인 전용 Apps Script 웹앱(`script.google.com/a/macros/hanyang.ac.kr/...`)이면
 카드에 **한양대 구글 로그인 필요** 태그를 붙입니다. 결과는 `public/links.json`에 저장됩니다.
 
 - 자동 판별이 틀리면 항목에 `"login": true` 또는 `"login": false`를 적어 직접 지정합니다.

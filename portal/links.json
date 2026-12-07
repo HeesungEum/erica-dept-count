@@ -59,6 +59,13 @@
           "url": "https://erica-dept-count.web.app/",
           "icon": "count",
           "color": "green"
+        },
+        {
+          "title": "AiBL 관리 포털",
+          "desc": "AiBL 운영과 관련 자료를 한곳에서 관리하는 포털입니다.",
+          "url": "https://script.google.com/a/macros/hanyang.ac.kr/s/AKfycbyRJDyA30OQT0SkiGXHxstNvbCeSqIRuK-7B8HSNSZDqP7VaFee5XBhpMLrWMjnKajx/exec",
+          "icon": "dashboard",
+          "color": "green"
         }
       ]
     }

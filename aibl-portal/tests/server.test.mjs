@@ -2,6 +2,8 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { createWorld } from "./gas-mock.mjs";
+import { readFileSync } from "node:fs";
+import vm from "node:vm";
 
 const SUP = "boss@hanyang.ac.kr", PROF = "prof@hanyang.ac.kr", PROF2 = "prof2@hanyang.ac.kr";
 const TA = "ta@hanyang.ac.kr", VIEWER = "student@hanyang.ac.kr";
@@ -175,4 +177,13 @@ test("파일 크기 제한(20MB)", () => {
 test("알 수 없는 요청 거부", () => {
   assert.throws(() => W.apiRaw(SUP, "constructor", []), /알 수 없는 요청/);
   assert.throws(() => W.apiRaw(SUP, "__proto__", []), /알 수 없는 요청/);
+});
+
+test("clientCode: 화면 로직 전체를 실행 가능한 코드로 전달", () => {
+  const code = W.clientCode();
+  assert.doesNotThrow(() => new vm.Script(code));
+  const src = readFileSync(new URL("../src/ClientApp.gs", import.meta.url), "utf8");
+  const body = src.slice(src.indexOf("function AIBL_CLIENT_APP_"));
+  assert.equal(code, "(" + body.trimEnd() + ")();");
+  assert.match(code, /\nstart\(\);\n\}\)\(\);$/);
 });

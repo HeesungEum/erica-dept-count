@@ -2,7 +2,7 @@
  * AiBL 관리 포털 — Google Apps Script 서버 코드
  *
  * 구조
- *  - 화면: Index.html (+ Styles.html, Client.html, Guide.html)
+ *  - 화면: Index.html (+ Styles.html, Guide.html), 화면 로직: ClientApp.gs
  *  - 데이터: 구글 시트 'AiBL 포털 데이터' (setup() 이 자동 생성)
  *  - 파일: 드라이브 폴더 (아무에게도 공유하지 않음. 이 스크립트가 권한을 확인한 뒤에만 주고받음)
  *  - 배포: 웹 앱, "다음 사용자 인증 정보로 실행: 나", "액세스 권한: 한양대학교 내 모든 사용자"
@@ -58,9 +58,9 @@ function doGet() {
 function include(name) {
   return HtmlService.createHtmlOutputFromFile(name).getContent();
 }
-// 화면 로직(Client.html) 원문을 돌려줌. Index.html 이 받아서 실행합니다. (비밀 정보 없음)
+// 화면 로직(ClientApp.gs 의 AIBL_CLIENT_APP_ 함수) 소스를 돌려줌. Index.html 이 받아서 실행합니다. (비밀 정보 없음)
 function clientCode() {
-  return HtmlService.createHtmlOutputFromFile('Client').getContent();
+  return '(' + AIBL_CLIENT_APP_.toString() + ')();';
 }
 
 /**

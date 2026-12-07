@@ -55,9 +55,9 @@ window.addEventListener("error", function (e) {
     for (var i = 0; i < lines.length && hits.length < 3; i++) {
       if (tok && lines[i].indexOf(tok) >= 0) hits.push((i + 1) + "번째 줄: " + lines[i].replace(/^\s+/, "").slice(0, 160));
     }
-    info = "\n\n[진단] 오류 위치 " + e.lineno + "행 · 받은 Client.html " + lines.length + "줄(정상 797줄)" + (hits.length ? "\n" + hits.join("\n") : "");
+    info = "\n\n[진단] 오류 위치 " + e.lineno + "행 · 받은 화면 코드 " + lines.length + "줄" + (hits.length ? "\n" + hits.join("\n") : "");
   } catch (x) { /* 진단 실패는 무시 */ }
-  m.textContent = "화면 스크립트 오류: " + (e.message || "알 수 없음") + " — Client.html 이 마지막 줄까지 빠짐없이 붙여넣어졌는지 확인해 주세요." + info;
+  m.textContent = "화면 스크립트 오류: " + (e.message || "알 수 없음") + " — ClientApp.gs 가 마지막 줄까지 빠짐없이 붙여넣어졌는지 확인해 주세요." + info;
   m.style.whiteSpace = "pre-wrap"; m.style.textAlign = "left"; m.style.fontSize = "13px";
   m.className = "gate-msg err";
 });
@@ -71,18 +71,18 @@ setTimeout(function () {
 </script>
 <?!= include('Guide'); ?>
 <script>
-/* 화면 로직(Client.html)은 HTML로 끼워 넣지 않고 서버에서 원문 그대로 받아 실행합니다.
-   (구글이 큰 HTML을 화면에 쓰는 과정에서 스크립트 일부가 누락되는 문제를 피하기 위함) */
+/* 화면 로직은 ClientApp.gs 에 있으며, 서버(clientCode)에서 소스를 받아 실행합니다.
+   (HTML 파일로 넣으면 구글이 큰 스크립트의 일부를 누락하는 문제를 피하기 위함) */
 google.script.run
   .withSuccessHandler(function (code) {
     window.__clientRaw = String(code || "");
     var s = document.createElement("script");
-    s.text = window.__clientRaw.replace(/^\s*<script>\s*/, "").replace(/<\/script>\s*$/, "");
+    s.text = window.__clientRaw;
     document.body.appendChild(s);
   })
   .withFailureHandler(function (e) {
     var m = document.getElementById("gateMsg");
-    m.textContent = "화면 코드를 불러오지 못했습니다: " + ((e && e.message) || e) + " — Code.gs 에 clientCode 함수가 있는지 확인해 주세요.";
+    m.textContent = "화면 코드를 불러오지 못했습니다: " + ((e && e.message) || e) + " — Code.gs 에 clientCode 함수가, ClientApp.gs 파일이 있는지 확인해 주세요.";
     m.className = "gate-msg err";
   })
   .clientCode();

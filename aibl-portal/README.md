@@ -5,7 +5,7 @@
 
 | 구성 | 사용하는 것 |
 |---|---|
-| 화면 | Apps Script 웹 앱 |
+| 화면 | Apps Script 웹 앱 (화면 로직은 `ClientApp.gs`에서 받아 실행) |
 | 로그인 | 학교 구글 계정 (웹 앱 액세스 범위: 한양대학교 내 사용자) |
 | 데이터 | 구글 시트 `AiBL 포털 데이터` (교과목·파일 목록·자료실·권한·우수사례·로그) |
 | 파일 | 드라이브 폴더 (공유하지 않음. 포털이 권한을 확인한 뒤에만 주고받음) |
@@ -55,6 +55,7 @@
 1. [script.google.com](https://script.google.com)에서 **새 프로젝트**를 만들고 이름을 `AiBL 관리 포털`로 바꿉니다.
 2. 왼쪽 ⚙️ **프로젝트 설정** > **“appsscript.json” 매니페스트 파일을 편집기에 표시**를 체크합니다.
 3. 편집기에서 아래 파일을 만들고 `src/` 폴더의 내용을 그대로 붙여넣습니다. 파일 이름은 똑같이 맞춰야 합니다.
+   GitHub에서 복사할 때는 파일 화면의 **Raw** 버튼으로 연 페이지에서 **Ctrl+A → Ctrl+C** 하세요. 코드 화면에서 드래그하면 일부가 빠질 수 있습니다.
 
    | 편집기 파일 | 저장소 파일 | 만드는 방법 |
    |---|---|---|
@@ -62,7 +63,7 @@
    | `appsscript.json` | `src/appsscript.json` | 내용 교체 |
    | `Index.html` | `src/Index.html` | ＋ > HTML > 이름 `Index` |
    | `Styles.html` | `src/Styles.html` | ＋ > HTML > 이름 `Styles` |
-   | `Client.html` | `src/Client.html` | ＋ > HTML > 이름 `Client` |
+   | `ClientApp.gs` | `src/ClientApp.gs` | ＋ > **스크립트** > 이름 `ClientApp` |
    | `Guide.html` | `src/Guide.html` | ＋ > HTML > 이름 `Guide` |
 
 **방법 B – clasp 사용 (명령어로 업로드)**
@@ -132,7 +133,7 @@ aibl-portal/
 ├─ src/                    ← Apps Script 프로젝트에 올리는 파일
 │  ├─ Code.gs              서버: 권한 판정, 시트·드라이브 처리, 설정(CONFIG)
 │  ├─ Index.html           화면 틀
-│  ├─ Client.html          화면 로직
+│  ├─ ClientApp.gs         화면 로직 (브라우저에서 실행, 서버가 소스를 전달)
 │  ├─ Styles.html          디자인
 │  ├─ Guide.html           가이드라인 본문 (공문 확정 시 문구 수정)
 │  └─ appsscript.json      웹 앱 설정(실행: 나, 액세스: 도메인)

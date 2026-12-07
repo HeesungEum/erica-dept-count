@@ -3,7 +3,8 @@
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
 
-const CODE = readFileSync(new URL("../src/Code.gs", import.meta.url), "utf8");
+// Apps Script 처럼 프로젝트의 .gs 파일을 하나의 전역 공간에서 실행
+const CODE = ["Code.gs", "ClientApp.gs"].map((f) => readFileSync(new URL("../src/" + f, import.meta.url), "utf8")).join("\n");
 
 export function createWorld() {
   let seq = 0;
@@ -138,6 +139,7 @@ export function createWorld() {
     const r = run("api", [action, args]);
     return r ? JSON.parse(r) : r;
   };
+  world.clientCode = () => run("clientCode", []);
   world.apiRaw = (asEmail, action, args) => { world.user = asEmail; return run("api", [action, args]); };
   return world;
 }

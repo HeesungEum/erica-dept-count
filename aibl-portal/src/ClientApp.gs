@@ -1,15 +1,20 @@
-<script>
-/* AiBL 관리 포털 — 화면 로직
- * 데이터 읽기·쓰기와 권한 판정은 모두 서버(Code.gs)에서 합니다. 이 파일은 권한에 맞는 화면만 보여 줍니다. */
-(function () {
+/**
+ * AiBL 관리 포털 — 화면 로직 (브라우저에서 실행되는 코드)
+ *
+ * 이 함수는 서버에서 실행되지 않습니다. Code.gs 의 clientCode() 가 이 함수의 소스 코드를
+ * 그대로 브라우저로 보내고, Index.html 이 받아서 실행합니다.
+ * (HTML 파일로 두면 구글이 큰 스크립트의 일부를 누락하는 문제가 있어 .gs 파일로 보관)
+ * 데이터 읽기·쓰기와 권한 판정은 모두 서버(Code.gs)에서 합니다.
+ */
+function AIBL_CLIENT_APP_() {
 "use strict";
 
 /* ───────────── 공통 도구 ───────────── */
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => Array.from(el.querySelectorAll(s));
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const won = (n) => (Number(n) || 0).toLocaleString("ko-KR") + "원";
-const toNum = (v) => Number(String(v ?? "").replace(/[^\d]/g, "")) || 0;
+const toNum = (v) => Number(String(v == null ? "" : v).replace(/[^\d]/g, "")) || 0;
 const fmtTs = (s) => String(s || "").slice(0, 16).replace(/-/g, ".");
 const fmtSize = (b) => (b > 1048576 ? (b / 1048576).toFixed(1) + "MB" : Math.max(1, Math.round(b / 1024)) + "KB");
 const ext = (name) => (String(name).split(".").pop() || "").slice(0, 4).toUpperCase();
@@ -233,7 +238,7 @@ function renderGuide() {
   view().innerHTML = "";
   view().appendChild($("#tplGuide").content.cloneNode(true));
   $$(".toc a", view()).forEach((a) => a.addEventListener("click", (ev) => {
-    ev.preventDefault(); document.getElementById(a.getAttribute("href").slice(1))?.scrollIntoView({ behavior: "smooth" });
+    ev.preventDefault(); const t = document.getElementById(a.getAttribute("href").slice(1)); if (t) t.scrollIntoView({ behavior: "smooth" });
   }));
 }
 
@@ -536,7 +541,7 @@ async function renderCourse(cid) {
   });
   if ($("#bAdd")) $("#bAdd").addEventListener("click", () => {
     B.items.push({ id: uid(), date: "", item: "", vendor: "", amount: 0, receiptFileId: "" }); B.dirty = true; renderBudget();
-    const rows = $$("tr[data-row]", tbody); $("input[data-f=date]", rows[rows.length - 1])?.focus();
+    const rows = $$("tr[data-row]", tbody); const inp = rows.length && $("input[data-f=date]", rows[rows.length - 1]); if (inp) inp.focus();
   });
   if ($("#bSave")) $("#bSave").addEventListener("click", async (ev) => {
     const btn = ev.currentTarget; btn.disabled = true;
@@ -750,7 +755,7 @@ async function renderAdmin() {
         items.length, items.filter((x) => x.receiptFileId).length, t, P.budgetLimit, P.budgetLimit - t,
         c.shortfallReason || "", c.submitted ? "Y" : "N", c.submittedAt || "", c.reviewStatus || "", c.reviewNote || ""];
     });
-    const cell = (v) => { const s = String(v ?? ""); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+    const cell = (v) => { const s = String(v == null ? "" : v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
     const csv = "\ufeff" + [head, ...lines].map((r) => r.map(cell).join(",")).join("\r\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
@@ -793,5 +798,4 @@ async function renderAdmin() {
 }
 
 start();
-})();
-</script>
+}

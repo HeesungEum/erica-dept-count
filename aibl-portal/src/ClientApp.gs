@@ -269,7 +269,8 @@ function renderGuide() {
 
 /* ───────────── 자료실 ───────────── */
 async function renderResources() {
-  const items = await call("resources");
+  // 제목 가나다순, 숫자는 크기순 ([서식1] → [서식2] → … → [서식10])
+  const items = (await call("resources")).sort((a, b) => String(a.title).localeCompare(String(b.title), "ko", { numeric: true }));
   view().innerHTML = `
     <div class="page-head"><h1>자료실</h1><p class="muted">공문, 가이드라인, 서식을 내려받을 수 있습니다.</p></div>
     ${ME.isSuper ? `

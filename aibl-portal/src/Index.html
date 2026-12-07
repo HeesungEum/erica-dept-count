@@ -41,6 +41,23 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+<script>
+/* 문제 진단: 화면 스크립트 오류나 서버 무응답을 로그인 화면에 표시 */
+window.addEventListener("error", function (e) {
+  var g = document.getElementById("gate"), m = document.getElementById("gateMsg");
+  if (g && !g.hidden && m) {
+    m.textContent = "화면 스크립트 오류: " + (e.message || "알 수 없음") + " — Client.html 이 마지막 줄까지 빠짐없이 붙여넣어졌는지 확인해 주세요.";
+    m.className = "gate-msg err";
+  }
+});
+setTimeout(function () {
+  var g = document.getElementById("gate"), m = document.getElementById("gateMsg");
+  if (g && !g.hidden && m && m.className.indexOf("err") < 0) {
+    m.textContent = "서버 응답이 없습니다. ① 편집기에서 setup 을 실행했는지 ② 코드 수정 후 ‘배포 관리 → 새 버전’으로 다시 배포했는지 ③ 한양 계정 하나만 로그인된 창(시크릿 창)에서 열었는지 확인해 주세요.";
+    m.className = "gate-msg err";
+  }
+}, 25000);
+</script>
 <?!= include('Guide'); ?>
 <?!= include('Client'); ?>
 </body>

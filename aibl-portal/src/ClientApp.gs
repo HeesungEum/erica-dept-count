@@ -184,7 +184,7 @@ async function renderHome() {
   view().innerHTML = `
     <div class="hero">
       <div>
-        <h1>AiBL 관리 포털</h1>
+        <h1>질문중심 AI 교육과정(AiBL) 관리 포털</h1>
         <p>${esc(P.name)} · ${esc(P.currentTerm)}학기 결과보고서·증빙서류 제출</p>
       </div>
       <div class="dday"><b>${dday()}</b><span>결과보고서 제출 기한 ${esc(P.reportDeadline.replace(/-/g, "."))}</span></div>

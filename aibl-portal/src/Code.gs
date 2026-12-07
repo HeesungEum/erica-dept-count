@@ -54,7 +54,7 @@ function doGet() {
   const t = HtmlService.createTemplateFromFile('Index');
   t.boot = bootJson_();
   return t.evaluate()
-    .setTitle('AiBL 관리 포털')
+    .setTitle('질문중심 AI 교육과정(AiBL) 관리 포털')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 function include(name) {

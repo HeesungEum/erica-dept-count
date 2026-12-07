@@ -23,9 +23,29 @@ const uid = () => Math.random().toString(36).slice(2, 10);
 let ME = null, P = null;
 const isDomainEmail = (e) => new RegExp("^[^@\\s]+@" + ME.domain.replace(/\./g, "\\.") + "$").test(String(e).trim());
 
+// 조회 결과는 브라우저에 잠깐(MEMO_MS) 보관해 같은 화면을 다시 열 때 바로 보여 줌.
+// 저장·삭제 요청을 보내면 보관한 결과를 모두 버림.
+const READS = ["me", "resources", "myCourses", "course", "cases", "caseDetail", "admin"];
+const MEMO_MS = 60000;
+const memo = new Map();
+const BOOT = window.__BOOT || {};
+if (BOOT.me) memo.set(JSON.stringify(["me"]), { t: Date.now(), v: BOOT.me });
+if (BOOT.resources) memo.set(JSON.stringify(["resources"]), { t: Date.now(), v: BOOT.resources });
 function call(action, ...args) {
+  const read = READS.includes(action);
+  const key = JSON.stringify([action, ...args]);
+  if (read) {
+    const m = memo.get(key);
+    if (m && Date.now() - m.t < MEMO_MS) return Promise.resolve(structuredClone(m.v));
+  } else if (action !== "download") {
+    memo.clear();
+  }
   return new Promise((res, rej) => google.script.run
-    .withSuccessHandler((r) => res(r ? JSON.parse(r) : r))
+    .withSuccessHandler((r) => {
+      const v = r ? JSON.parse(r) : r;
+      if (read) memo.set(key, { t: Date.now(), v: structuredClone(v) });
+      res(v);
+    })
     .withFailureHandler((e) => rej(e))
     .api(action, args));
 }
@@ -95,7 +115,10 @@ async function loadMe() {
   $("#navAdmin").hidden = !ME.isSuper;
 }
 async function start() {
-  try { await loadMe(); }
+  try {
+    if (BOOT.error) throw new Error(BOOT.error);
+    await loadMe();
+  }
   catch (e) {
     $("#gateMsg").textContent = errText(e); $("#gateMsg").classList.add("err");
     return;

@@ -51,7 +51,9 @@ const SCHEMA = {
 
 /* ───────────── 웹 앱 ───────────── */
 function doGet() {
-  return HtmlService.createTemplateFromFile('Index').evaluate()
+  const t = HtmlService.createTemplateFromFile('Index');
+  t.boot = bootJson_();
+  return t.evaluate()
     .setTitle('AiBL 관리 포털')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
@@ -61,6 +63,20 @@ function include(name) {
 // 화면 로직(ClientApp.gs 의 AIBL_CLIENT_APP_ 함수) 소스를 돌려줌. Index.html 이 받아서 실행합니다. (비밀 정보 없음)
 function clientCode() {
   return '(' + AIBL_CLIENT_APP_.toString() + ')();';
+}
+// 첫 화면에 필요한 것(화면 코드·내 정보·공지)을 페이지와 함께 한 번에 보내 서버 왕복을 줄임
+function bootJson_() {
+  READ_ONLY = true;
+  const boot = { code: clientCode() };
+  try {
+    const u = currentUser_();
+    boot.me = API.me(u);
+    try { boot.resources = API.resources(u); } catch (e) { /* 홈 공지는 생략 가능 */ }
+  } catch (e) {
+    boot.error = String((e && e.message) || e);
+  }
+  // <script> 안에 안전하게 넣기 위해 < 와 줄 구분 문자를 이스케이프
+  return JSON.stringify(boot).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
 }
 
 /**
@@ -102,6 +118,7 @@ function setup() {
   if (!rows_('권한').some(function (r) { return r.email.toLowerCase() === me && r.role === 'super'; })) {
     writeRow_('권한', { email: me, role: 'super', name: '', grantedBy: 'setup', grantedAt: now_() });
   }
+  bumpCache_();
   Logger.log('완료\n데이터 시트: ' + ss.getUrl() + '\n파일 폴더: ' + root.getUrl() + '\n최종관리자: ' + me);
 }
 
@@ -110,10 +127,17 @@ function setup() {
 function api(action, args) {
   const fn = Object.prototype.hasOwnProperty.call(API, action) ? API[action] : null;
   if (typeof fn !== 'function') throw new Error('알 수 없는 요청입니다: ' + action);
-  const user = currentUser_();
-  const result = fn.apply(null, [user].concat(args || []));
-  return JSON.stringify(result === undefined ? null : result);
+  READ_ONLY = READ_ACTIONS.indexOf(action) >= 0;
+  try {
+    const user = currentUser_();
+    const result = fn.apply(null, [user].concat(args || []));
+    return JSON.stringify(result === undefined ? null : result);
+  } finally {
+    if (DIRTY) bumpCache_();   // 저장·삭제가 있었으면 캐시를 무효화
+  }
 }
+// 데이터를 바꾸지 않는 요청: 시트 대신 캐시(최대 CACHE_SECONDS초)에서 읽을 수 있음
+const READ_ACTIONS = ['me', 'resources', 'download', 'myCourses', 'course', 'cases', 'caseDetail', 'admin'];
 
 const API = {
   me: function (u) {
@@ -526,6 +550,25 @@ function trash_(id) {
 /* ───────────── 시트 ───────────── */
 let SS_CACHE = null;
 const ROW_CACHE = {};
+// 캐시: 조회 요청은 스프레드시트를 열지 않고 CacheService 에서 읽음.
+// 앱에서 저장·삭제하면 즉시 무효화되고, 시트를 직접 고친 경우에는 최대 CACHE_SECONDS 뒤 반영됨.
+const CACHE_SECONDS = 300;
+let READ_ONLY = false, DIRTY = false, CACHE_GEN = null;
+function cache_() { try { return CacheService.getScriptCache(); } catch (e) { return null; } }
+function cacheGen_() {
+  if (CACHE_GEN) return CACHE_GEN;
+  const c = cache_();
+  CACHE_GEN = (c && c.get('gen')) || '';
+  if (!CACHE_GEN) { CACHE_GEN = Utilities.getUuid(); if (c) c.put('gen', CACHE_GEN, 21600); }
+  return CACHE_GEN;
+}
+function bumpCache_() {
+  DIRTY = false;
+  try { SpreadsheetApp.flush(); } catch (e) { /* 무시 */ }
+  CACHE_GEN = Utilities.getUuid();
+  const c = cache_();
+  if (c) c.put('gen', CACHE_GEN, 21600);
+}
 function ss_() {
   if (SS_CACHE) return SS_CACHE;
   const id = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
@@ -536,18 +579,31 @@ function ss_() {
 function sheet_(name) {
   const s = ss_().getSheetByName(name);
   if (!s) fail_("'" + name + "' 시트가 없습니다. setup 함수를 다시 실행해 주세요.");
-  // 새 버전에서 열이 추가된 경우 머리글을 자동으로 보충 (setup 재실행 불필요)
-  const have = header_(s);
-  const add = SCHEMA[name].filter(function (k) { return have.indexOf(k) < 0; });
-  if (add.length) s.getRange(1, have.length + 1, 1, add.length).setValues([add]).setFontWeight('bold');
   return s;
 }
-function header_(s) { return s.getRange(1, 1, 1, s.getLastColumn()).getValues()[0].map(String); }
+// 새 버전에서 열이 추가된 경우 머리글을 자동으로 보충 (setup 재실행 불필요)
+function ensureHeader_(s, name, have) {
+  const add = SCHEMA[name].filter(function (k) { return have.indexOf(k) < 0; });
+  if (!add.length) return have;
+  const n = have.filter(String).length ? have.length : 0;
+  s.getRange(1, n + 1, 1, add.length).setValues([add]).setFontWeight('bold');
+  return have.slice(0, n).concat(add);
+}
+function header_(s, name) {
+  const have = s.getLastColumn() ? s.getRange(1, 1, 1, s.getLastColumn()).getValues()[0].map(String) : [];
+  return ensureHeader_(s, name, have);
+}
 function rows_(name) {
   if (ROW_CACHE[name]) return ROW_CACHE[name];
+  const key = READ_ONLY ? 'rows:' + cacheGen_() + ':' + name : '';
+  if (key) {
+    const hit = cache_() && cache_().get(key);
+    if (hit) { ROW_CACHE[name] = JSON.parse(hit); return ROW_CACHE[name]; }
+  }
   const s = sheet_(name);
   const values = s.getDataRange().getValues();
   const head = values.shift().map(String);
+  ensureHeader_(s, name, head);
   const out = [];
   values.forEach(function (r, i) {
     if (r.every(function (v) { return v === '' || v === null; })) return;
@@ -557,6 +613,7 @@ function rows_(name) {
     out.push(o);
   });
   ROW_CACHE[name] = out;
+  if (key) { try { cache_().put(key, JSON.stringify(out), CACHE_SECONDS); } catch (e) { /* 100KB 초과 등은 캐시 생략 */ } }
   return out;
 }
 function cell_(v) {
@@ -565,17 +622,19 @@ function cell_(v) {
 }
 function writeRow_(name, obj, rowNum) {
   const s = sheet_(name);
-  const head = header_(s);
+  const head = header_(s, name);
   const vals = head.map(function (k) { return obj[k] === undefined || obj[k] === null ? '' : String(obj[k]); });
   const r = rowNum || s.getLastRow() + 1;
   const range = s.getRange(r, 1, 1, head.length);
   range.setNumberFormat('@');   // 학수번호·날짜가 숫자/날짜로 바뀌지 않도록 텍스트로 저장
   range.setValues([vals]);
   delete ROW_CACHE[name];
+  if (name !== '로그') DIRTY = true;
 }
 function deleteRow_(name, rowNum) {
   sheet_(name).deleteRow(rowNum);
   delete ROW_CACHE[name];
+  DIRTY = true;
 }
 function withLock_(fn) {
   const lock = LockService.getScriptLock();

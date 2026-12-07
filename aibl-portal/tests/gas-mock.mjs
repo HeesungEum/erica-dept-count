@@ -13,7 +13,8 @@ export function createWorld() {
   const spreadsheets = {};
   const folders = {};
   const files = {};
-  const world = { props, spreadsheets, folders, files, user: "", effectiveUser: "" };
+  const cache = {};
+  const world = { props, spreadsheets, folders, files, cache, user: "", effectiveUser: "", opens: 0 };
 
   /* ---- Drive ---- */
   function makeFolder(name, parent) {
@@ -106,7 +107,8 @@ export function createWorld() {
   }
   const SpreadsheetApp = {
     create: (n) => makeSpreadsheet(n),
-    openById: (id) => { if (!spreadsheets[id]) throw new Error("no ss"); return spreadsheets[id]; }
+    openById: (id) => { world.opens++; if (!spreadsheets[id]) throw new Error("no ss"); return spreadsheets[id]; },
+    flush: () => {}
   };
 
   /* ---- 기타 서비스 ---- */
@@ -125,6 +127,10 @@ export function createWorld() {
       getEffectiveUser: () => ({ getEmail: () => world.effectiveUser || world.user })
     },
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] ?? null, setProperty: (k, v) => { props[k] = v; } }) },
+    CacheService: { getScriptCache: () => ({
+      get: (k) => (k in cache ? cache[k] : null),
+      put: (k, v) => { if (String(v).length > 100000) throw new Error("too big"); cache[k] = String(v); }
+    }) },
     LockService: { getScriptLock: () => ({ waitLock: () => {}, releaseLock: () => {} }) },
     Logger: { log: () => {} },
     HtmlService: {}
@@ -143,6 +149,7 @@ export function createWorld() {
     return r ? JSON.parse(r) : r;
   };
   world.clientCode = () => run("clientCode", []);
+  world.boot = (asEmail) => { world.user = asEmail; return run("bootJson_", []); };
   world.apiRaw = (asEmail, action, args) => { world.user = asEmail; return run("api", [action, args]); };
   return world;
 }

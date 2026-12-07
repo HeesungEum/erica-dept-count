@@ -216,3 +216,35 @@ test("기존 시트에 수업번호 열이 없어도 자동으로 추가", () =>
   assert.ok(sh.data[0].includes("classNo"));
   assert.ok(ok(PROF, "me").owned.some((c) => c.classNo === "30001"));
 });
+
+test("캐시: 조회는 시트를 다시 열지 않고, 저장하면 바로 새 값이 보임", () => {
+  ok(PROF, "course", CID); ok(VIEWER, "resources");   // 캐시 채움
+  const before = W.opens;
+  ok(PROF, "course", CID); ok(PROF, "me"); ok(VIEWER, "resources");
+  assert.equal(W.opens, before, "캐시된 조회는 스프레드시트를 열지 않아야 함");
+  ok(PROF, "saveBudget", CID, [{ id: "a", item: "GPT", amount: 300000, vendor: "", note: "" }]);
+  assert.equal(ok(PROF, "course", CID).course.budgetItems.reduce((t, x) => t + x.amount, 0), 300000);
+  ok(PROF, "removeDelegate", CID, TA);
+  assert.equal(ok(TA, "me").role, "열람");       // 권한 변경도 즉시 반영
+  denied(TA, "course", CID);
+});
+
+test("캐시: 쓰기 요청은 캐시가 아닌 시트의 최신 값으로 판단", () => {
+  ok(PROF, "course", CID);                       // 캐시 채움
+  const sh = Object.values(W.spreadsheets)[0].getSheetByName("교과목");
+  const col = sh.data[0].indexOf("delegates");
+  sh.data.forEach((r, i) => { if (i && r[0] === CID) r[col] = ""; });   // 시트에서 직접 담당자 삭제
+  assert.throws(() => W.api(TA, "uploadCourseFile", CID, file("report")));
+});
+
+test("첫 화면 데이터(boot): 화면 코드·내 정보·공지를 한 번에, 스크립트 안전 문자열", () => {
+  const raw = W.boot(PROF);
+  assert.ok(!raw.includes("<"), "< 는 이스케이프되어야 함");
+  const b = JSON.parse(raw);
+  assert.equal(b.me.email, PROF); assert.equal(b.me.role, "관리자");
+  assert.ok(Array.isArray(b.resources));
+  assert.ok(b.code.includes("AIBL_CLIENT_APP_") || b.code.includes("function"));
+  new vm.Script(b.code);                          // 문법 오류 없음
+  const bad = JSON.parse(W.boot("x@gmail.com"));
+  assert.ok(bad.error && !bad.me);
+});

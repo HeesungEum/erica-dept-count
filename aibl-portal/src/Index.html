@@ -70,22 +70,29 @@ setTimeout(function () {
 }, 25000);
 </script>
 <?!= include('Guide'); ?>
+<script>window.__BOOT = <?!= boot ?>;</script>
 <script>
-/* 화면 로직은 ClientApp.gs 에 있으며, 서버(clientCode)에서 소스를 받아 실행합니다.
+/* 화면 로직은 ClientApp.gs 에 있습니다. 보통은 페이지와 함께 온 __BOOT.code 를 바로 실행하고,
+   없을 때만 서버(clientCode)에서 받아 실행합니다.
    (HTML 파일로 넣으면 구글이 큰 스크립트의 일부를 누락하는 문제를 피하기 위함) */
-google.script.run
-  .withSuccessHandler(function (code) {
+(function () {
+  function runClient(code) {
     window.__clientRaw = String(code || "");
     var s = document.createElement("script");
     s.text = window.__clientRaw;
     document.body.appendChild(s);
-  })
-  .withFailureHandler(function (e) {
-    var m = document.getElementById("gateMsg");
-    m.textContent = "화면 코드를 불러오지 못했습니다: " + ((e && e.message) || e) + " — Code.gs 에 clientCode 함수가, ClientApp.gs 파일이 있는지 확인해 주세요.";
-    m.className = "gate-msg err";
-  })
-  .clientCode();
+  }
+  var boot = window.__BOOT;
+  if (boot && boot.code) { runClient(boot.code); return; }
+  google.script.run
+    .withSuccessHandler(runClient)
+    .withFailureHandler(function (e) {
+      var m = document.getElementById("gateMsg");
+      m.textContent = "화면 코드를 불러오지 못했습니다: " + ((e && e.message) || e) + " — Code.gs 에 clientCode 함수가, ClientApp.gs 파일이 있는지 확인해 주세요.";
+      m.className = "gate-msg err";
+    })
+    .clientCode();
+})();
 </script>
 </body>
 </html>

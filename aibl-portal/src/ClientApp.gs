@@ -519,10 +519,10 @@ async function renderCourse(cid) {
     $("#bRemainK").textContent = remain >= 0 ? "잔액(미집행)" : "초과";
     $("#bRemain").textContent = won(Math.abs(remain));
     const bar = $("#bBar");
-    bar.className = "bar" + (t > limit ? " over" : t < limit ? " under" : "");
+    bar.className = "bar" + (t < limit ? " under" : "");
     $("i", bar).style.width = Math.min(100, (t / limit) * 100) + "%";
     let note = "";
-    if (t > limit) note = `<p class="note bad"><b>지원금을 ${won(t - limit)} 초과했습니다.</b> 지원금(${won(limit)}) 범위 안에서 정리해야 제출할 수 있습니다.</p>`;
+    if (t > limit) note = `<p class="note ok">지원금 ${won(limit)}을 모두 집행했습니다. (초과 ${won(t - limit)} · 초과해도 제출할 수 있습니다)</p>`;
     else if (t < limit) note = `<p class="note warn"><b>주의: 집행 합계가 지원금보다 ${won(limit - t)} 적습니다.</b> 미집행 잔액 처리(반납 등)는 본부 안내를 따르며, 최종 제출 시 <b>미집행 사유</b>를 입력해야 합니다.</p>`;
     else note = `<p class="note ok">지원금 ${won(limit)}을 모두 집행했습니다.</p>`;
     const missing = B.items.filter((x) => !x.receiptFileId).length;
@@ -585,7 +585,7 @@ async function renderCourse(cid) {
     if (incomplete) out.push(["bad", `사용일·내역·금액이 비어 있는 항목이 ${incomplete}건 있습니다.`]);
     const missing = B.items.filter((x) => !x.receiptFileId).length;
     out.push(B.items.length && !missing ? ["ok", "모든 항목에 영수증 첨부"] : ["bad", `영수증 미첨부 ${missing}건`]);
-    if (t > limit) out.push(["bad", `지원금 초과 (${won(t - limit)})`]);
+    if (t > limit) out.push(["ok", `지원금 ${won(limit)} 전액 집행 (초과 ${won(t - limit)})`]);
     else if (t < limit) out.push(["warn", `지원금 미만 집행 (잔액 ${won(limit - t)}) — 미집행 사유 입력 필요`]);
     else out.push(["ok", `지원금 ${won(limit)} 전액 집행`]);
     if (B.dirty) out.push(["warn", "저장하지 않은 집행 내역 변경 사항은 제출 시 함께 저장됩니다."]);
@@ -768,7 +768,7 @@ async function renderAdmin() {
         <td>${esc(c.dept)}</td><td>${esc(c.professor)}</td><td class="small">${(c.delegates || []).length}명</td>
         <td>${cnt(n.application)}</td><td>${cnt(n.report, true)}</td>
         <td class="small">${items.filter((x) => x.receiptFileId).length}/${items.length}건</td>
-        <td class="num">${won(t)}${t < P.budgetLimit ? ' <span class="chip warn">미달</span>' : t > P.budgetLimit ? ' <span class="chip bad">초과</span>' : ""}</td>
+        <td class="num">${won(t)}${t < P.budgetLimit ? ' <span class="chip warn">미달</span>' : t > P.budgetLimit ? ' <span class="chip info">초과</span>' : ""}</td>
         <td>${statusChip(c)}</td></tr>`;
     }).join("") || '<tr><td colspan="12" class="empty">등록된 교과목이 없습니다.</td></tr>';
   }

@@ -515,7 +515,6 @@ function checkSubmission_(c) {
   if (!c.budgetItems.length) out.push('집행 내역 없음');
   if (c.budgetItems.some(function (x) { return !x.date || !x.item || !x.amount; })) out.push('사용일·내역·금액이 빈 항목 있음');
   if (c.budgetItems.some(function (x) { return !x.receiptFileId; })) out.push('영수증 미첨부 항목 있음');
-  if (sum_(c.budgetItems) > CONFIG.PROGRAM.budgetLimit) out.push('지원금 초과');
   return out;
 }
 function sum_(items) { return items.reduce(function (s, x) { return s + (Number(x.amount) || 0); }, 0); }

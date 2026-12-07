@@ -96,8 +96,6 @@ test("제출: 서버가 보고서·영수증·금액을 다시 검사", () => {
   assert.throws(() => W.api(PROF, "submit", CID, items, "사유"), /영수증 미첨부/);
   items[1].receiptFileId = r2;
   assert.throws(() => W.api(PROF, "submit", CID, items, ""), /미집행 사유/);       // 90만원 < 100만원
-  const over = items.map((x) => ({ ...x, amount: 600000 }));
-  assert.throws(() => W.api(PROF, "submit", CID, over, "사유"), /지원금 초과/);
   // 다른 교과목 영수증 ID를 끼워 넣으면 연결이 무시됨
   const foreign = ok(SUP, "uploadCourseFile", OTHER, file("receipt"));
   assert.throws(() => W.api(PROF, "submit", CID, [{ ...items[0], receiptFileId: foreign }], "사유"), /영수증 미첨부/);
@@ -247,4 +245,13 @@ test("첫 화면 데이터(boot): 화면 코드·내 정보·공지를 한 번�
   new vm.Script(b.code);                          // 문법 오류 없음
   const bad = JSON.parse(W.boot("x@gmail.com"));
   assert.ok(bad.error && !bad.me);
+});
+
+test("지원금 초과: 100만원을 넘어도 사유 없이 제출 가능", () => {
+  ok(PROF, "uploadCourseFile", CID, file("report"));
+  const r1 = ok(PROF, "uploadCourseFile", CID, file("receipt"));
+  const items = [{ date: "2026-09-15", item: "구독료", vendor: "OpenAI", amount: 1080000, receiptFileId: r1 }];
+  ok(PROF, "submit", CID, items, "");
+  const c = ok(PROF, "course", CID).course;
+  assert.equal(c.submitted, true); assert.equal(c.shortfallReason, "");
 });

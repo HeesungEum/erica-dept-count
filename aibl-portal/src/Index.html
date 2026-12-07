@@ -50,7 +50,7 @@ window.addEventListener("error", function (e) {
   try {
     var ss = document.getElementsByTagName("script"), s = ss[ss.length - 1];
     var lines = String(s.text || "").split("\n");
-    var tok = (String(e.message || "").match(/'([^']+)'/) || [])[1];
+    var q = String(e.message || "").match(/'([^']+)'/g) || [], tok = q.length ? q[q.length - 1].slice(1, -1) : "";
     var hits = [];
     for (var i = 0; i < lines.length && hits.length < 3; i++) {
       if (tok && lines[i].indexOf(tok) >= 0) hits.push((i + 1) + "번째 줄: " + lines[i].replace(/^\s+/, "").slice(0, 160));

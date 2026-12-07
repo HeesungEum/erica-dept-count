@@ -39,7 +39,7 @@ const CASE_KEYS = ['enrollment', 'feedback', 'measure', 'critical', 'lab', 'ethi
 
 // 시트 이름과 열(1행 머리글). 열 이름은 바꾸지 마세요. 열 순서는 바뀌어도 동작합니다.
 const SCHEMA = {
-  '교과목': ['id', 'term', 'courseNo', 'title', 'dept', 'professor', 'ownerEmail', 'delegates', 'budgetItems',
+  '교과목': ['id', 'term', 'courseNo', 'classNo', 'title', 'dept', 'professor', 'ownerEmail', 'delegates', 'budgetItems',
     'budgetTotal', 'budgetUpdatedAt', 'budgetUpdatedBy', 'submitted', 'submittedAt', 'submittedBy', 'shortfallReason',
     'reviewStatus', 'reviewNote', 'reviewedAt', 'reviewedBy', 'createdAt', 'createdBy'],
   '파일': ['id', 'courseId', 'kind', 'name', 'size', 'mimeType', 'uploadedBy', 'uploadedAt'],
@@ -328,19 +328,25 @@ const API = {
   upsertCourses: function (u, list) {
     requireSuper_(u);
     if (!Array.isArray(list) || !list.length) fail_('등록할 교과목이 없습니다.');
+    // 교과목 구분 기준: 학기 + 수업번호 (같은 학수번호의 여러 분반은 수업번호로 구분)
+    const seen = {};
     const clean = list.map(function (x) {
-      const term = String(x.term || '').trim(), no = String(x.courseNo || '').trim();
+      const term = String(x.term || '').trim(), classNo = String(x.classNo || '').trim();
       const owner = String(x.ownerEmail || '').trim().toLowerCase();
-      if (!term || !no) fail_('학기와 학수번호는 필수입니다.');
-      if (!/^[\w.-]+$/.test(term + no)) fail_('학기·학수번호에는 영문·숫자·-·. 만 쓸 수 있습니다: ' + term + ' ' + no);
+      if (!term || !classNo) fail_('학기와 수업번호는 필수입니다.');
+      if (!/^[\w.-]+$/.test(term + classNo)) fail_('학기·수업번호에는 영문·숫자·-·. 만 쓸 수 있습니다: ' + term + ' ' + classNo);
       if (!isDomainEmail_(owner)) fail_('교수 이메일이 @' + CONFIG.ALLOWED_DOMAIN + ' 주소가 아닙니다: ' + (owner || '(빈칸)'));
-      return { id: term + '_' + no, term: term, courseNo: no, title: clip_(x.title, 100), dept: clip_(x.dept, 100), professor: clip_(x.professor, 50), ownerEmail: owner };
+      if (seen[term + '_' + classNo]) fail_('같은 수업번호가 두 번 들어 있습니다: ' + classNo);
+      seen[term + '_' + classNo] = true;
+      return { id: term + '_' + classNo, term: term, courseNo: clip_(x.courseNo, 30), classNo: classNo,
+        title: clip_(x.title, 100), dept: clip_(x.dept, 100), professor: clip_(x.professor, 50), ownerEmail: owner };
     });
     withLock_(function () {
       clean.forEach(function (x) {
-        const ex = courses_().filter(function (c) { return c.id === x.id; })[0];
+        const ex = courses_().filter(function (c) { return c.term === x.term && c.classNo === x.classNo; })[0]
+          || courses_().filter(function (c) { return c.id === x.id; })[0];
         if (ex) {
-          ['title', 'dept', 'professor', 'ownerEmail'].forEach(function (k) { ex[k] = x[k]; });
+          ['courseNo', 'classNo', 'title', 'dept', 'professor', 'ownerEmail'].forEach(function (k) { ex[k] = x[k]; });
           saveCourse_(ex);
         } else {
           saveCourse_(Object.assign({
@@ -357,6 +363,12 @@ const API = {
     const c = course_(cid);
     const owner = String(info.ownerEmail || '').trim().toLowerCase();
     if (!isDomainEmail_(owner)) fail_('교수 이메일은 @' + CONFIG.ALLOWED_DOMAIN + ' 주소여야 합니다.');
+    const classNo = String(info.classNo === undefined ? c.classNo : info.classNo).trim();
+    if (!classNo || !/^[\w.-]+$/.test(classNo)) fail_('수업번호를 확인해 주세요. (영문·숫자·-·. 만 가능)');
+    if (courses_().some(function (x) { return x.id !== c.id && x.term === c.term && x.classNo === classNo; })) {
+      fail_('같은 학기에 수업번호 ' + classNo + ' 교과목이 이미 있습니다.');
+    }
+    c.courseNo = clip_(info.courseNo === undefined ? c.courseNo : info.courseNo, 30); c.classNo = classNo;
     c.title = clip_(info.title, 100); c.dept = clip_(info.dept, 100); c.professor = clip_(info.professor, 50); c.ownerEmail = owner;
     withLock_(function () { saveCourse_(c); });
     log_(u, 'updateCourse', cid);
@@ -439,7 +451,7 @@ function course_(cid) {
 }
 function toCourse_(r) {
   return {
-    _row: r._row, id: r.id, term: r.term, courseNo: r.courseNo, title: r.title, dept: r.dept, professor: r.professor,
+    _row: r._row, id: r.id, term: r.term, courseNo: r.courseNo, classNo: r.classNo, title: r.title, dept: r.dept, professor: r.professor,
     ownerEmail: r.ownerEmail.toLowerCase(),
     delegates: r.delegates ? r.delegates.split(',').map(function (s) { return s.trim().toLowerCase(); }).filter(String) : [],
     budgetItems: parseJson_(r.budgetItems, []),
@@ -524,6 +536,10 @@ function ss_() {
 function sheet_(name) {
   const s = ss_().getSheetByName(name);
   if (!s) fail_("'" + name + "' 시트가 없습니다. setup 함수를 다시 실행해 주세요.");
+  // 새 버전에서 열이 추가된 경우 머리글을 자동으로 보충 (setup 재실행 불필요)
+  const have = header_(s);
+  const add = SCHEMA[name].filter(function (k) { return have.indexOf(k) < 0; });
+  if (add.length) s.getRange(1, have.length + 1, 1, add.length).setValues([add]).setFontWeight('bold');
   return s;
 }
 function header_(s) { return s.getRange(1, 1, 1, s.getLastColumn()).getValues()[0].map(String); }

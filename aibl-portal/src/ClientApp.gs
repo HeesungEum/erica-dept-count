@@ -223,10 +223,12 @@ function statusChip(c) {
   return c.submitted ? '<span class="chip ok">제출완료</span>' : '<span class="chip warn">미제출</span>';
 }
 const total = (items) => (items || []).reduce((s, x) => s + toNum(x.amount), 0);
+const numLabel = (c) => [c.courseNo ? "학수 " + c.courseNo : "", c.classNo ? "수업 " + c.classNo : ""].filter(String).join(" · ");
+const bySection = (a, b) => String(b.term).localeCompare(String(a.term)) || String(a.courseNo).localeCompare(String(b.courseNo)) || String(a.classNo).localeCompare(String(b.classNo));
 function courseCard(c) {
   const isDelegate = c.ownerEmail !== ME.email && (c.delegates || []).includes(ME.email);
   return `<a class="card course-card" href="#" data-go="course/${esc(encodeURIComponent(c.id))}" style="margin:0">
-    <div class="row between"><span class="chip">${esc(c.term)} · ${esc(c.courseNo)}</span>${statusChip(c)}</div>
+    <div class="row between"><span class="chip">${esc(c.term)} · ${esc(numLabel(c))}</span>${statusChip(c)}</div>
     <h3 style="margin-top:8px">${esc(c.title)}</h3>
     <div class="muted small">${esc(c.dept)} · ${esc(c.professor)} 교수 ${isDelegate ? '<span class="chip info">담당자</span>' : ""}</div>
     <div class="small" style="margin-top:6px">${esc(P.budgetLabel)} 집행 ${won(total(c.budgetItems))} / ${won(P.budgetLimit)}</div>
@@ -292,7 +294,7 @@ async function renderResources() {
 async function renderMy() {
   await loadMe();
   const list = ME.isSuper ? await call("myCourses") : myCourses();
-  list.sort((a, b) => String(b.term).localeCompare(String(a.term)) || String(a.courseNo).localeCompare(String(b.courseNo)));
+  list.sort(bySection);
   view().innerHTML = `
     <div class="page-head"><h1>제출하기</h1>
       <p class="muted">${ME.isSuper ? "모든 선정 교과목입니다." : "본인이 담당하는(또는 대리 업로드를 맡은) 교과목입니다."} 교과목을 눌러 서류를 제출하세요.</p></div>
@@ -336,7 +338,7 @@ async function renderCourse(cid) {
     <div class="crumbs"><a href="#" data-go="my">제출하기</a> › ${esc(c.title)}</div>
     <div class="card">
       <div class="card-head">
-        <div><span class="chip">${esc(c.term)}학기 · ${esc(c.courseNo)}</span>
+        <div><span class="chip">${esc(c.term)}학기 · ${esc(numLabel(c))}</span>
           <h1 style="margin:8px 0 2px">${esc(c.title)}</h1>
           <div class="muted">${esc(c.dept)} · ${esc(c.professor)} 교수 (${esc(c.ownerEmail)})</div></div>
         <div style="text-align:right">${statusChip(c)}
@@ -427,6 +429,8 @@ async function renderCourse(cid) {
       <div class="row end"><button class="btn primary" id="rvSave">검토 결과 저장</button></div>
       <details style="margin-top:16px"><summary>교과목 정보 수정</summary>
         <div class="form-grid" style="margin-top:10px">
+          <div><label>학수번호</label><input id="eCourseNo" value="${esc(c.courseNo)}"></div>
+          <div><label>수업번호(분반)</label><input id="eClassNo" value="${esc(c.classNo)}"></div>
           <div><label>교과목명</label><input id="eTitle" value="${esc(c.title)}"></div>
           <div><label>학과</label><input id="eDept" value="${esc(c.dept)}"></div>
           <div><label>교수명</label><input id="eProf" value="${esc(c.professor)}"></div>
@@ -623,7 +627,7 @@ async function renderCourse(cid) {
     });
     $("#eSave").addEventListener("click", async () => {
       try {
-        await call("updateCourse", cid, { title: $("#eTitle").value, dept: $("#eDept").value, professor: $("#eProf").value, ownerEmail: $("#eOwner").value });
+        await call("updateCourse", cid, { courseNo: $("#eCourseNo").value, classNo: $("#eClassNo").value, title: $("#eTitle").value, dept: $("#eDept").value, professor: $("#eProf").value, ownerEmail: $("#eOwner").value });
         toast("저장했습니다."); reload(here);
       } catch (e) { toast(errText(e), true); }
     });
@@ -678,7 +682,7 @@ async function renderCase(id) {
 /* ───────────── 관리 (최종관리자) ───────────── */
 async function renderAdmin() {
   const d = await call("admin");
-  const courses = d.courses.sort((a, b) => String(b.term).localeCompare(String(a.term)) || String(a.courseNo).localeCompare(String(b.courseNo)));
+  const courses = d.courses.sort(bySection);
   const counts = d.counts;
   const terms = [...new Set([P.currentTerm, ...courses.map((c) => c.term)])].sort().reverse();
   const submittedN = courses.filter((c) => c.submitted || LOCKED_REVIEW.includes(c.reviewStatus)).length;
@@ -698,7 +702,7 @@ async function renderAdmin() {
         <div class="row"><select id="tFilter" style="width:auto"><option value="">전체 학기</option>${terms.map((t) => `<option ${t === P.currentTerm ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>
         <button class="btn sm" id="csv">지급 처리용 CSV 내려받기</button></div></div>
       <div class="table-scroll"><table class="grid"><thead><tr>
-        <th>학기</th><th>학수번호</th><th>교과목</th><th>학과</th><th>교수</th><th>담당자</th><th>신청서</th><th>보고서</th><th>영수증</th><th class="num">집행액</th><th>상태</th></tr></thead>
+        <th>학기</th><th>학수번호</th><th>수업번호</th><th>교과목</th><th>학과</th><th>교수</th><th>담당자</th><th>신청서</th><th>보고서</th><th>영수증</th><th class="num">집행액</th><th>상태</th></tr></thead>
         <tbody id="adminRows"></tbody></table></div>
     </div>
 
@@ -706,7 +710,8 @@ async function renderAdmin() {
       <h2>교과목 등록</h2>
       <div class="form-grid">
         <div><label>학기</label><input id="cTerm" value="${esc(P.currentTerm)}"></div>
-        <div><label>학수번호(수업번호)</label><input id="cNo"></div>
+        <div><label>학수번호</label><input id="cNo" placeholder="예: ABC3001"></div>
+        <div><label>수업번호(분반 구분)</label><input id="cClass" placeholder="예: 10001"></div>
         <div><label>교과목명</label><input id="cTitle" value="연구실심화실습"></div>
         <div><label>학과</label><input id="cDept"></div>
         <div><label>교수명</label><input id="cProf"></div>
@@ -714,8 +719,8 @@ async function renderAdmin() {
       </div>
       <div class="row end" style="margin-top:10px"><button class="btn primary" id="cAdd">등록</button></div>
       <details style="margin-top:14px"><summary>엑셀에서 붙여넣어 한꺼번에 등록</summary>
-        <p class="small muted">엑셀에서 <b>학수번호 · 교과목명 · 학과 · 교수명 · 교수 이메일</b> 순서의 열을 복사해 붙여넣으세요. (한 줄에 한 과목, 학기는 위 입력값 사용, 같은 학기·학수번호는 정보를 덮어씀)</p>
-        <textarea id="cBulk" rows="6" placeholder="12345&#9;연구실심화실습&#9;기계공학과&#9;홍길동&#9;gildong@${esc(ME.domain)}"></textarea>
+        <p class="small muted">엑셀에서 <b>학수번호 · 수업번호 · 교과목명 · 학과 · 교수명 · 교수 이메일</b> 순서의 열(6개)을 복사해 붙여넣으세요. (한 줄에 한 분반, 학기는 위 입력값 사용, 같은 학기·수업번호는 정보를 덮어씀)</p>
+        <textarea id="cBulk" rows="6" placeholder="ABC3001&#9;10001&#9;연구실심화실습&#9;기계공학과&#9;홍길동&#9;gildong@${esc(ME.domain)}"></textarea>
         <div class="row end" style="margin-top:8px"><button class="btn" id="cBulkAdd">일괄 등록</button></div>
       </details>
     </div>
@@ -735,23 +740,23 @@ async function renderAdmin() {
     $("#adminRows").innerHTML = rows().map((c) => {
       const n = counts[c.id] || {}, t = total(c.budgetItems), items = c.budgetItems || [];
       return `<tr>
-        <td>${esc(c.term)}</td><td>${esc(c.courseNo)}</td>
+        <td>${esc(c.term)}</td><td>${esc(c.courseNo)}</td><td>${esc(c.classNo) || '<span class="chip bad">없음</span>'}</td>
         <td><a href="#" data-go="course/${esc(encodeURIComponent(c.id))}">${esc(c.title)}</a></td>
         <td>${esc(c.dept)}</td><td>${esc(c.professor)}</td><td class="small">${(c.delegates || []).length}명</td>
         <td>${cnt(n.application)}</td><td>${cnt(n.report, true)}</td>
         <td class="small">${items.filter((x) => x.receiptFileId).length}/${items.length}건</td>
         <td class="num">${won(t)}${t < P.budgetLimit ? ' <span class="chip warn">미달</span>' : t > P.budgetLimit ? ' <span class="chip bad">초과</span>' : ""}</td>
         <td>${statusChip(c)}</td></tr>`;
-    }).join("") || '<tr><td colspan="11" class="empty">등록된 교과목이 없습니다.</td></tr>';
+    }).join("") || '<tr><td colspan="12" class="empty">등록된 교과목이 없습니다.</td></tr>';
   }
   drawRows();
   $("#tFilter").addEventListener("change", drawRows);
 
   $("#csv").addEventListener("click", () => {
-    const head = ["학기", "학수번호", "교과목명", "학과", "교수명", "교수이메일", "신청서", "결과보고서", "집행건수", "영수증첨부건수", "집행합계", "지원금", "잔액", "미집행사유", "최종제출", "제출일시", "검토상태", "검토메모"];
+    const head = ["학기", "학수번호", "수업번호", "교과목명", "학과", "교수명", "교수이메일", "신청서", "결과보고서", "집행건수", "영수증첨부건수", "집행합계", "지원금", "잔액", "미집행사유", "최종제출", "제출일시", "검토상태", "검토메모"];
     const lines = rows().map((c) => {
       const n = counts[c.id] || {}, t = total(c.budgetItems), items = c.budgetItems || [];
-      return [c.term, c.courseNo, c.title, c.dept, c.professor, c.ownerEmail, n.application || 0, n.report || 0,
+      return [c.term, c.courseNo, c.classNo, c.title, c.dept, c.professor, c.ownerEmail, n.application || 0, n.report || 0,
         items.length, items.filter((x) => x.receiptFileId).length, t, P.budgetLimit, P.budgetLimit - t,
         c.shortfallReason || "", c.submitted ? "Y" : "N", c.submittedAt || "", c.reviewStatus || "", c.reviewNote || ""];
     });
@@ -765,19 +770,19 @@ async function renderAdmin() {
 
   $("#cAdd").addEventListener("click", async () => {
     try {
-      await call("upsertCourses", [{ term: $("#cTerm").value, courseNo: $("#cNo").value, title: $("#cTitle").value, dept: $("#cDept").value, professor: $("#cProf").value, ownerEmail: $("#cOwner").value }]);
+      await call("upsertCourses", [{ term: $("#cTerm").value, courseNo: $("#cNo").value, classNo: $("#cClass").value, title: $("#cTitle").value, dept: $("#cDept").value, professor: $("#cProf").value, ownerEmail: $("#cOwner").value }]);
       toast("등록했습니다."); reload("admin");
     } catch (e) { toast(errText(e), true); }
   });
   $("#cBulkAdd").addEventListener("click", async () => {
     const lines = $("#cBulk").value.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
     if (!lines.length) return toast("붙여넣은 내용이 없습니다.", true);
-    const bad = lines.find((l) => l.split("\t").length < 5);
-    if (bad) return toast("열이 5개가 아닌 줄이 있습니다: " + bad, true);
+    const bad = lines.find((l) => l.split("\t").length < 6);
+    if (bad) return toast("열이 6개(학수번호·수업번호·교과목명·학과·교수명·이메일)가 아닌 줄이 있습니다: " + bad, true);
     try {
       const n = await call("upsertCourses", lines.map((l) => {
         const p = l.split("\t");
-        return { term: $("#cTerm").value, courseNo: p[0], title: p[1], dept: p[2], professor: p[3], ownerEmail: p[4] };
+        return { term: $("#cTerm").value, courseNo: p[0], classNo: p[1], title: p[2], dept: p[3], professor: p[4], ownerEmail: p[5] };
       }));
       toast(`${n}개 교과목을 등록했습니다.`); reload("admin");
     } catch (e) { toast(errText(e), true); }

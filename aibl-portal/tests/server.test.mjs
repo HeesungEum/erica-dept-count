@@ -19,8 +19,8 @@ beforeEach(() => {
   W = createWorld();
   W.setup(SUP);
   ok(SUP, "upsertCourses", [
-    { term: "2026-2", courseNo: "10001", title: "연구실심화실습", dept: "기계", professor: "김", ownerEmail: PROF },
-    { term: "2026-2", courseNo: "10002", title: "연구실심화실습", dept: "화공", professor: "이", ownerEmail: PROF2 }
+    { term: "2026-2", courseNo: "ABC3001", classNo: "10001", title: "연구실심화실습", dept: "기계", professor: "김", ownerEmail: PROF },
+    { term: "2026-2", courseNo: "ABC3001", classNo: "10002", title: "연구실심화실습", dept: "화공", professor: "이", ownerEmail: PROF2 }
   ]);
   ok(PROF, "addDelegate", CID, TA);
 });
@@ -160,11 +160,12 @@ test("최종관리자 관리: 추가·해제, 본인 해제 불가", () => {
   assert.equal(ok(SUP, "me").isSuper, false);
 });
 
-test("교과목 등록 검증 및 학수번호 텍스트 유지", () => {
-  denied(SUP, "upsertCourses", [{ term: "2026-2", courseNo: "1", ownerEmail: "x@gmail.com" }]);
-  denied(SUP, "upsertCourses", [{ term: "2026-2", courseNo: "../x", ownerEmail: PROF }]);
-  ok(SUP, "upsertCourses", [{ term: "2026-2", courseNo: "00123", title: "t", ownerEmail: PROF }]);
-  assert.ok(ok(PROF, "me").owned.some((c) => c.courseNo === "00123"));
+test("교과목 등록 검증 및 수업번호 텍스트 유지", () => {
+  denied(SUP, "upsertCourses", [{ term: "2026-2", classNo: "1", ownerEmail: "x@gmail.com" }]);
+  denied(SUP, "upsertCourses", [{ term: "2026-2", classNo: "../x", ownerEmail: PROF }]);
+  denied(SUP, "upsertCourses", [{ term: "2026-2", courseNo: "ABC3001", ownerEmail: PROF }]);   // 수업번호 필수
+  ok(SUP, "upsertCourses", [{ term: "2026-2", courseNo: "0012", classNo: "00123", title: "t", ownerEmail: PROF }]);
+  assert.ok(ok(PROF, "me").owned.some((c) => c.classNo === "00123" && c.courseNo === "0012"));
   ok(SUP, "uploadCourseFile", "2026-2_00123", file("application"));
   denied(SUP, "deleteCourse", "2026-2_00123");                       // 파일이 있으면 삭제 불가
 });
@@ -186,4 +187,32 @@ test("clientCode: 화면 로직 전체를 실행 가능한 코드로 전달", ()
   const body = src.slice(src.indexOf("function AIBL_CLIENT_APP_"));
   assert.equal(code, "(" + body.trimEnd() + ")();");
   assert.match(code, /\nstart\(\);\n\}\)\(\);$/);
+});
+
+test("분반: 같은 학수번호라도 수업번호가 다르면 별개 교과목", () => {
+  const all = ok(SUP, "myCourses");
+  assert.equal(all.filter((c) => c.courseNo === "ABC3001").length, 2);
+  assert.deepEqual(all.map((c) => c.id).sort(), [CID, OTHER].sort());
+  // 같은 수업번호로 다시 등록하면 새로 만들지 않고 정보만 갱신
+  ok(SUP, "upsertCourses", [{ term: "2026-2", courseNo: "ABC3001", classNo: "10001", title: "변경", ownerEmail: PROF }]);
+  assert.equal(ok(SUP, "myCourses").length, 2);
+  assert.equal(ok(PROF, "course", CID).course.title, "변경");
+  // 한 번에 같은 수업번호 두 줄은 거부
+  denied(SUP, "upsertCourses", [
+    { term: "2026-2", classNo: "20001", ownerEmail: PROF }, { term: "2026-2", classNo: "20001", ownerEmail: PROF2 }]);
+  // 정보 수정에서 다른 분반의 수업번호로 바꾸는 것은 거부
+  denied(SUP, "updateCourse", CID, { classNo: "10002", ownerEmail: PROF, title: "t" });
+  ok(SUP, "updateCourse", CID, { courseNo: "ABC3002", classNo: "10009", ownerEmail: PROF, title: "t" });
+  const c = ok(PROF, "course", CID).course;
+  assert.equal(c.classNo, "10009"); assert.equal(c.courseNo, "ABC3002"); assert.equal(c.id, CID); // 내부 ID는 유지
+});
+
+test("기존 시트에 수업번호 열이 없어도 자동으로 추가", () => {
+  const sh = Object.values(W.spreadsheets)[0].getSheetByName("교과목");
+  const idx = sh.data[0].indexOf("classNo");
+  sh.data.forEach((r) => r.splice(idx, 1));                 // 예전 버전 시트 흉내
+  assert.equal(sh.data[0].indexOf("classNo"), -1);
+  ok(SUP, "upsertCourses", [{ term: "2026-2", courseNo: "X1", classNo: "30001", title: "t", ownerEmail: PROF }]);
+  assert.ok(sh.data[0].includes("classNo"));
+  assert.ok(ok(PROF, "me").owned.some((c) => c.classNo === "30001"));
 });

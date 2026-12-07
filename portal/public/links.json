@@ -67,7 +67,7 @@
           "login": true
         },
         {
-          "title": "AiBL 관리 포털",
+          "title": "질문 중심 AI 교육과정(AiBL) 관리 포털",
           "desc": "AiBL 운영과 관련 자료를 한곳에서 관리하는 포털입니다.",
           "url": "https://script.google.com/a/macros/hanyang.ac.kr/s/AKfycbyyFWOXiM9FjyA3fjj7-tGoW8sIY3AWad9MfC9dEh0UL9uxeXI9XuWkE5pNPuEaQSJg/exec",
           "icon": "dashboard",
@@ -77,5 +77,5 @@
       ]
     }
   ],
-  "generatedAt": "2026-12-07T02:05:39.873Z"
+  "generatedAt": "2026-12-07T06:15:59.254Z"
 }

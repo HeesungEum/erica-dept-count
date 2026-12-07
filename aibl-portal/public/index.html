@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>AiBL 관리 포털</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="wrap topbar-in">
+    <a class="brand" href="#/">
+      <span class="brand-mark">AiBL</span>
+      <span class="brand-text">관리 포털<small>연구실심화실습 · 질문중심 AI 교육과정</small></span>
+    </a>
+    <nav class="nav" id="nav" hidden>
+      <a href="#/" data-route="">홈</a>
+      <a href="#/guide" data-route="guide">가이드라인</a>
+      <a href="#/resources" data-route="resources">자료실</a>
+      <a href="#/my" data-route="my" id="navMy" hidden>제출하기</a>
+      <a href="#/cases" data-route="cases">우수사례</a>
+      <a href="#/admin" data-route="admin" id="navAdmin" hidden>관리</a>
+    </nav>
+    <div class="user" id="userBar" hidden>
+      <span class="role-badge" id="roleBadge"></span>
+      <span class="user-email" id="userEmail"></span>
+      <button class="btn ghost sm" id="btnLogout" type="button">로그아웃</button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap" id="main">
+  <!-- 로그인 화면 -->
+  <section class="gate" id="gate">
+    <div class="gate-card">
+      <div class="gate-mark">AiBL</div>
+      <h1>AiBL 관리 포털</h1>
+      <p class="muted">연구실심화실습 AiBL 파일럿 수업의 공문·가이드라인·서식 안내와<br>결과보고서·증빙서류 제출을 위한 공간입니다.</p>
+      <button class="btn primary lg" id="btnLogin" type="button">
+        <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true"><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="m6.3 14.7 6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-8l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>
+        한양 구글 계정으로 로그인
+      </button>
+      <p class="gate-msg" id="gateMsg" role="status"></p>
+      <p class="small muted">@hanyang.ac.kr 계정만 이용할 수 있습니다.</p>
+    </div>
+  </section>
+
+  <!-- 화면 -->
+  <section id="view" hidden></section>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<!-- 가이드라인(정적 내용). 공문 확정에 따라 문구를 수정하세요. -->
+<template id="tplGuide">
+  <div class="page-head">
+    <h1>가이드라인</h1>
+    <p class="muted">AiBL 개념과 운영 방향, 결과보고서 작성 방법, 증빙서류 목록과 제출 기한을 안내합니다. 세부 사항은 <a href="#/resources">자료실</a>의 공문이 우선합니다.</p>
+  </div>
+
+  <div class="toc">
+    <a href="#g1">1. AiBL이란</a><a href="#g2">2. 사업 개요</a><a href="#g3">3. 제출 서류와 기한</a>
+    <a href="#g4">4. 결과보고서 작성 방법</a><a href="#g5">5. AI 학습지원비 집행 내역·영수증</a>
+    <a href="#g6">6. 포털 제출 절차</a><a href="#g7">7. 다음 학기 신청 참고</a>
+  </div>
+
+  <article class="card prose" id="g1">
+    <h2>1. AiBL이란</h2>
+    <p><b>AiBL(질문중심 AI 교육과정)</b>은 학생이 AI에게 답을 얻는 데 그치지 않고, <b>좋은 질문을 설계하고 AI의 답을 비판적으로 검증하는 과정</b>을 통해 문제정의 능력과 연구 역량을 기르는 수업 방식입니다.</p>
+    <ul>
+      <li><b>질문 피드백 체계</b> — 학생의 프롬프트(질문)를 교수자가 검토하고, AI 결과의 신빙성을 확인하는 절차를 수업에 포함합니다.</li>
+      <li><b>질문 성장과정 측정</b> — 루브릭 등으로 학기 중 질문의 질이 어떻게 달라졌는지 기록합니다.</li>
+      <li><b>비판적 사고·문제정의</b> — AI 답변의 한계와 오류를 찾고 문제를 다시 정의하는 활동·과제를 운영합니다.</li>
+      <li><b>연구실 연계</b> — 연구실 실제 과제와 연결하여 대학원 진학 동기를 부여합니다.</li>
+      <li><b>AI 윤리·정보보호</b> — 개인정보·연구데이터 입력 기준 등 관리 방안을 수강생에게 사전 고지합니다.</li>
+    </ul>
+    <p class="note">필수 사항: LMS 내 <b>AI튜터(무료 버전, ChatGPT)</b> 활용, 강의계획서에 AI 활용 명시 및 수강생 사전 고지</p>
+  </article>
+
+  <article class="card prose" id="g2">
+    <h2>2. 사업 개요</h2>
+    <table class="kv">
+      <tr><th>사업명</th><td>연구실심화실습 파일럿 수업 – 질문중심 AI 교육과정(AiBL) 전환</td></tr>
+      <tr><th>대상</th><td>2026-2학기 「연구실심화실습」 운영 전임교원 (약학과 제외)</td></tr>
+      <tr><th>선정 규모</th><td>10개 교과목 (당초 5개에서 확대)</td></tr>
+      <tr><th>지원 내용</th><td>총 300만원 = 교육과정개발비 200만원 + AI 학습지원비 100만원</td></tr>
+      <tr><th>지급 방식</th><td>AI 학습지원비는 선지급, 교육과정개발비는 결과보고서 제출 후 지급</td></tr>
+      <tr><th>재원</th><td>대학혁신지원사업(국고)</td></tr>
+      <tr><th>수업 요건</th><td>수강신청 2인 이상, 같은 수업번호에 다른 국고사업 교육과정개발비 중복 지원 불가</td></tr>
+    </table>
+  </article>
+
+  <article class="card prose" id="g3">
+    <h2>3. 제출 서류와 기한</h2>
+    <table class="grid">
+      <thead><tr><th>서류</th><th>내용</th><th>제출 주체</th></tr></thead>
+      <tbody>
+        <tr><td>신청서</td><td>[서식1]·[서식2] 최종 선정본</td><td>본부에서 일괄 업로드</td></tr>
+        <tr><td><b>결과보고서</b></td><td>[서식3] 연구실심화실습 AiBL 파일럿 수업 운영 결과보고서</td><td>교수자(또는 지정 담당자)</td></tr>
+        <tr><td><b>AI 학습지원비 집행 내역</b></td><td>포털에서 사용일·내역·금액을 목록으로 입력 (지원금 100만원 기준)</td><td>교수자(또는 지정 담당자)</td></tr>
+        <tr><td><b>증빙서류(영수증)</b></td><td>집행 내역 각 항목의 영수증·카드전표 등</td><td>교수자(또는 지정 담당자)</td></tr>
+        <tr><td>기타 증빙</td><td>수업 운영 사진, 루브릭 결과 등 필요 시</td><td>선택</td></tr>
+      </tbody>
+    </table>
+    <div class="timeline">
+      <div><b>2026.12.21.(월)</b><span>종강일</span></div>
+      <div class="hl"><b>~2026.12.31.(목)</b><span>최종 결과보고서 제출 (종강일로부터 7일 이내)</span></div>
+      <div><b>~2027.01.13.(수)</b><span>교육과정개발비 지급 (제출 후 7일 이내 예정)</span></div>
+    </div>
+    <p class="note warn">수강정정기간 이후 수강인원이 없어 수업 진행이 불가한 경우 지원금 지원이 불가합니다.</p>
+  </article>
+
+  <article class="card prose" id="g4">
+    <h2>4. 결과보고서 작성 방법</h2>
+    <ol>
+      <li><a href="#/resources">자료실</a>에서 <b>[서식3] 운영 결과보고서</b>를 내려받습니다.</li>
+      <li>신청서에 적은 계획 대비 실제 운영 결과를 항목별로 작성합니다. 특히 아래 내용을 구체적으로 적어 주세요.
+        <ul>
+          <li>질문 피드백 체계 — 프롬프트 검토 방법, AI 결과 신빙성 확인 방법</li>
+          <li>질문 성장과정 측정 — 사용한 루브릭과 학기 초·말 변화</li>
+          <li>비판적 사고·문제정의 활동 및 과제</li>
+          <li>연구실 연계 및 대학원 진학 동기 부여 활동</li>
+          <li>AI 윤리·정보보호 관리 방법</li>
+          <li>운영 중 이슈와 해결 방법, 학생 반응, 개선점</li>
+        </ul>
+      </li>
+      <li>서명·날인이 필요한 경우 반영 후 <b>PDF</b>로 저장해 업로드합니다. (원본 한글·워드 파일을 함께 올려도 됩니다)</li>
+    </ol>
+    <p class="note">운영 결과가 우수한 사례는 정부 재정지원사업, 인력양성사업 계획서·보고서, 교육혁신 관련 보고에 활용될 수 있습니다.</p>
+  </article>
+
+  <article class="card prose" id="g5">
+    <h2>5. AI 학습지원비 집행 내역·영수증</h2>
+    <ul>
+      <li>선지급된 <b>AI 학습지원비 100만원</b>의 사용 내역을 포털의 <b>집행 내역 표</b>에 한 줄씩 입력합니다. (사용일, 내역, 사용처, 금액)</li>
+      <li>각 줄마다 <b>영수증(카드전표·세금계산서 등)</b>을 첨부합니다. PDF 또는 사진(JPG·PNG) 모두 가능합니다.</li>
+      <li>합계가 <b>100만원에 못 미치면</b> 화면에 주의 안내가 표시되며, 제출 시 <b>미집행 사유</b>를 입력해야 합니다. 미집행 잔액 처리는 본부 안내를 따릅니다.</li>
+      <li>합계가 <b>100만원을 넘으면</b> 제출할 수 없습니다. 지원금 범위 안에서 정리해 주세요.</li>
+    </ul>
+    <p class="note">세부 집행 기준(허용 항목, 증빙 형식)은 공문에 따릅니다.</p>
+  </article>
+
+  <article class="card prose" id="g6">
+    <h2>6. 포털 제출 절차</h2>
+    <ol class="steps">
+      <li><b>로그인</b> — 한양 구글 계정(@hanyang.ac.kr)으로 로그인합니다.</li>
+      <li><b>제출하기</b> 메뉴에서 본인 교과목을 엽니다. 본부가 올린 신청서를 확인할 수 있습니다.</li>
+      <li><b>결과보고서</b>를 업로드합니다.</li>
+      <li><b>집행 내역</b>을 입력하고 줄마다 영수증을 첨부한 뒤 저장합니다.</li>
+      <li>체크리스트를 확인하고 <b>최종 제출</b>을 누릅니다. 제출 후에는 수정이 잠기며, 필요하면 ‘제출 취소’ 후 고칠 수 있습니다.</li>
+      <li>본부 검토 결과(확인완료·보완요청)는 교과목 화면에 표시됩니다.</li>
+    </ol>
+    <h3>대리 업로드(담당자 지정)</h3>
+    <p>교수자는 교과목 화면의 <b>담당자 지정</b>에서 대학원생·학부생 등의 한양 메일 주소를 등록할 수 있습니다. 지정된 담당자는 <b>해당 교과목에 한해</b> 서류를 열람·업로드할 수 있습니다. 다른 교수자의 서류는 볼 수 없습니다.</p>
+  </article>
+
+  <article class="card prose" id="g7">
+    <h2>7. 다음 학기 신청 참고 (2026-2 공고 기준)</h2>
+    <p class="muted">다음 공고의 기준은 올해와 달라질 수 있습니다.</p>
+    <table class="grid">
+      <thead><tr><th>평가지표</th><th class="num">배점</th></tr></thead>
+      <tbody>
+        <tr><td>질문 피드백 체계의 구체성</td><td class="num">25</td></tr>
+        <tr><td>질문 성장과정 측정 체계</td><td class="num">25</td></tr>
+        <tr><td>비판적 사고·문제정의 능력</td><td class="num">20</td></tr>
+        <tr><td>연구실 연계 및 대학원 진학 동기 부여 설계</td><td class="num">10</td></tr>
+        <tr><td>AI 윤리·정보보호 관리계획의 구체성</td><td class="num">10</td></tr>
+        <tr><td>예산 집행 계획의 구체성·타당성</td><td class="num">10</td></tr>
+        <tr class="total"><td>합계</td><td class="num">100</td></tr>
+      </tbody>
+    </table>
+    <ul>
+      <li>동점자 발생 시 최근 3년 이내 임용된 신임교원 우선 선발</li>
+      <li>동일 학과 최대 2개 교과목 선정</li>
+      <li>신청 전 <a href="#/cases">우수사례</a>를 참고하세요.</li>
+    </ul>
+  </article>
+</template>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

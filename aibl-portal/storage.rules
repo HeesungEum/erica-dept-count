@@ -1,0 +1,47 @@
+rules_version = '2';
+
+// AiBL 관리 포털 – Cloud Storage 보안 규칙
+// 권한 판정은 Firestore의 roles / courses 문서를 그대로 참조한다.
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function signedIn() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower().matches('.*@hanyang[.]ac[.]kr$');
+    }
+    function me() { return request.auth.token.email.lower(); }
+    function isSuper() {
+      return signedIn()
+        && firestore.exists(/databases/(default)/documents/roles/$(me()))
+        && firestore.get(/databases/(default)/documents/roles/$(me())).data.role == 'super';
+    }
+    function courseOf(cid) { return firestore.get(/databases/(default)/documents/courses/$(cid)).data; }
+    function canAct(cid) {
+      let c = courseOf(cid);
+      return signedIn() && (c.ownerEmail == me() || me() in c.delegates);
+    }
+    function editable(cid) {
+      let c = courseOf(cid);
+      return !(c.get('reviewStatus', '') in ['확인완료', '지급완료']) && c.get('submitted', false) != true;
+    }
+    // 파일 1개당 30MB 이하
+    function sizeOk() { return request.resource.size < 30 * 1024 * 1024; }
+
+    // 자료실(공문·가이드라인·서식): 한양 계정이면 열람, 업로드는 최종관리자
+    match /resources/{file} {
+      allow read: if signedIn();
+      allow create: if isSuper() && sizeOk();
+      allow delete: if isSuper();
+    }
+
+    // 교과목별 제출 서류: courses/{교과목ID}/{application|report|receipt|other}/{파일}
+    match /courses/{cid}/{kind}/{file} {
+      allow read: if isSuper() || canAct(cid);
+      allow create: if sizeOk()
+        && kind in ['application', 'report', 'receipt', 'other']
+        && (isSuper() || (kind != 'application' && canAct(cid) && editable(cid)));
+      allow delete: if isSuper() || (kind != 'application' && canAct(cid) && editable(cid));
+    }
+  }
+}

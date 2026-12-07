@@ -1,0 +1,15 @@
+{
+  "name": "aibl-portal",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "firebase emulators:exec --only firestore,storage --project demo-aibl \"node --test tests/rules.test.mjs\"",
+    "serve": "firebase emulators:start --only auth,firestore,storage,hosting --project demo-aibl",
+    "deploy": "firebase deploy --only hosting,firestore,storage"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "^5.0.0",
+    "firebase": "^12.0.0",
+    "firebase-tools": "^13.0.0"
+  }
+}

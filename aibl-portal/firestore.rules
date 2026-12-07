@@ -1,0 +1,96 @@
+rules_version = '2';
+
+// AiBL 관리 포털 – Firestore 보안 규칙
+// 권한 4단계
+//   열람      : @hanyang.ac.kr 구글 계정으로 로그인한 모든 사람 (자료실·가이드라인·공개된 우수사례)
+//   담당자    : 교과목 문서의 delegates 목록에 있는 사람 (해당 교과목만 대리 열람·업로드)
+//   관리자    : 교과목 문서의 ownerEmail 인 교수자 (본인 교과목 열람·업로드 + 담당자 지정)
+//   최종관리자: roles/{이메일} 문서의 role == 'super' 인 사람 (모든 권한)
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email.lower().matches('.*@hanyang[.]ac[.]kr$');
+    }
+    function me() { return request.auth.token.email.lower(); }
+    function isSuper() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/roles/$(me()))
+        && get(/databases/$(database)/documents/roles/$(me())).data.role == 'super';
+    }
+    function courseOf(cid) { return get(/databases/$(database)/documents/courses/$(cid)).data; }
+    function isOwner(c) { return signedIn() && c.ownerEmail == me(); }
+    function canAct(c) { return signedIn() && (c.ownerEmail == me() || me() in c.delegates); }
+    // 검토가 끝난(확인완료·지급완료) 교과목은 교수자 쪽에서 더 이상 수정할 수 없음
+    function reviewLocked(c) { return c.get('reviewStatus', '') in ['확인완료', '지급완료']; }
+    // 제출 완료 상태에서는 '제출 취소' 외의 수정을 막음
+    function submitted(c) { return c.get('submitted', false) == true; }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+
+    // 최종관리자 목록. 최초 1명은 Firebase 콘솔에서 직접 만든다(README 참고).
+    match /roles/{email} {
+      allow read: if signedIn() && (email == me() || isSuper());
+      allow create, update: if isSuper() && request.resource.data.role == 'super';
+      allow delete: if isSuper() && email != me();   // 본인 삭제 금지(잠김 방지)
+    }
+
+    // 자료실: 공문·가이드라인·서식
+    match /resources/{id} {
+      allow read: if signedIn();
+      allow write: if isSuper();
+    }
+
+    // 선정 교과목
+    match /courses/{cid} {
+      allow read: if isSuper() || canAct(resource.data);
+      allow create, delete: if isSuper();
+      allow update: if isSuper()
+        // 교수자·담당자: 예산 집행 내역 작성(미제출 상태)
+        || (canAct(resource.data) && !reviewLocked(resource.data) && !submitted(resource.data)
+            && changed().hasOnly(['budgetItems', 'budgetUpdatedAt', 'budgetUpdatedBy'])
+            && request.resource.data.budgetItems is list
+            && request.resource.data.budgetItems.size() <= 200)
+        // 교수자·담당자: 최종 제출 / 제출 취소
+        || (canAct(resource.data) && !reviewLocked(resource.data)
+            && changed().hasOnly(['budgetItems', 'budgetUpdatedAt', 'budgetUpdatedBy',
+                                  'submitted', 'submittedAt', 'submittedBy', 'shortfallReason'])
+            && 'submitted' in changed()
+            && request.resource.data.submitted is bool
+            // 제출(true)할 때만 집행 내역을 함께 저장할 수 있고, 제출 취소(false)는 상태만 바꾼다
+            && (request.resource.data.submitted == true || !('budgetItems' in changed())))
+        // 교수자 본인만: 담당자(대리 업로드) 지정
+        || (isOwner(resource.data)
+            && changed().hasOnly(['delegates'])
+            && 'delegates' in changed()
+            && request.resource.data.delegates is list
+            && request.resource.data.delegates.size() <= 20);
+
+      match /files/{fid} {
+        allow read: if isSuper() || canAct(courseOf(cid));
+        allow create: if signedIn()
+          && request.resource.data.uploadedBy == me()
+          && request.resource.data.kind in ['application', 'report', 'receipt', 'other']
+          && (isSuper()
+              || (canAct(courseOf(cid)) && request.resource.data.kind != 'application'
+                  && !reviewLocked(courseOf(cid)) && !submitted(courseOf(cid))));
+        allow delete: if isSuper()
+          || (canAct(courseOf(cid)) && resource.data.kind != 'application'
+              && !reviewLocked(courseOf(cid)) && !submitted(courseOf(cid)));
+        allow update: if isSuper();
+      }
+    }
+
+    // 우수사례 (문서 ID = 교과목 ID). 공개(published)는 최종관리자만 결정.
+    match /cases/{cid} {
+      allow read: if signedIn()
+        && (resource.data.published == true || isSuper() || canAct(courseOf(cid)));
+      allow create: if isSuper()
+        || (canAct(courseOf(cid)) && request.resource.data.published == false);
+      allow update: if isSuper()
+        || (canAct(courseOf(cid)) && request.resource.data.published == resource.data.published);
+      allow delete: if isSuper();
+    }
+  }
+}

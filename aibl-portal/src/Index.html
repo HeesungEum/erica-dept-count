@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<?!= include('Styles'); ?>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="wrap topbar-in">
+    <a class="brand" href="#" data-go="">
+      <span class="brand-mark">AiBL</span>
+      <span class="brand-text">관리 포털<small>연구실심화실습 · 질문중심 AI 교육과정</small></span>
+    </a>
+    <nav class="nav" id="nav" hidden>
+      <a href="#" data-go="" data-route="">홈</a>
+      <a href="#" data-go="guide" data-route="guide">가이드라인</a>
+      <a href="#" data-go="resources" data-route="resources">자료실</a>
+      <a href="#" data-go="my" data-route="my" id="navMy" hidden>제출하기</a>
+      <a href="#" data-go="cases" data-route="cases">우수사례</a>
+      <a href="#" data-go="admin" data-route="admin" id="navAdmin" hidden>관리</a>
+    </nav>
+    <div class="user" id="userBar" hidden>
+      <span class="role-badge" id="roleBadge"></span>
+      <span class="user-email" id="userEmail"></span>
+    </div>
+  </div>
+</header>
+
+<main class="wrap" id="main">
+  <section class="gate" id="gate">
+    <div class="gate-card">
+      <div class="gate-mark">AiBL</div>
+      <h1>AiBL 관리 포털</h1>
+      <p class="gate-msg" id="gateMsg" role="status">권한을 확인하는 중…</p>
+      <p class="small muted">@hanyang.ac.kr 계정으로 로그인한 브라우저에서 이용할 수 있습니다.</p>
+    </div>
+  </section>
+  <section id="view" hidden></section>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<?!= include('Guide'); ?>
+<?!= include('Client'); ?>
+</body>
+</html>

@@ -58,6 +58,10 @@ function doGet() {
 function include(name) {
   return HtmlService.createHtmlOutputFromFile(name).getContent();
 }
+// 화면 로직(Client.html) 원문을 돌려줌. Index.html 이 받아서 실행합니다. (비밀 정보 없음)
+function clientCode() {
+  return HtmlService.createHtmlOutputFromFile('Client').getContent();
+}
 
 /**
  * 최초 1회 편집기에서 실행: 데이터 시트·폴더를 만들고 실행한 사람을 최종관리자로 등록.

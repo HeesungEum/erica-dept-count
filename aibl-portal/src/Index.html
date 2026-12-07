@@ -49,7 +49,7 @@ window.addEventListener("error", function (e) {
   var info = "";
   try {
     var ss = document.getElementsByTagName("script"), s = ss[ss.length - 1];
-    var lines = String(s.text || "").split("\n");
+    var lines = String(window.__clientRaw || s.text || "").replace(/\s+$/, "").split("\n");
     var q = String(e.message || "").match(/'([^']+)'/g) || [], tok = q.length ? q[q.length - 1].slice(1, -1) : "";
     var hits = [];
     for (var i = 0; i < lines.length && hits.length < 3; i++) {
@@ -70,6 +70,22 @@ setTimeout(function () {
 }, 25000);
 </script>
 <?!= include('Guide'); ?>
-<?!= include('Client'); ?>
+<script>
+/* 화면 로직(Client.html)은 HTML로 끼워 넣지 않고 서버에서 원문 그대로 받아 실행합니다.
+   (구글이 큰 HTML을 화면에 쓰는 과정에서 스크립트 일부가 누락되는 문제를 피하기 위함) */
+google.script.run
+  .withSuccessHandler(function (code) {
+    window.__clientRaw = String(code || "");
+    var s = document.createElement("script");
+    s.text = window.__clientRaw.replace(/^\s*<script>\s*/, "").replace(/<\/script>\s*$/, "");
+    document.body.appendChild(s);
+  })
+  .withFailureHandler(function (e) {
+    var m = document.getElementById("gateMsg");
+    m.textContent = "화면 코드를 불러오지 못했습니다: " + ((e && e.message) || e) + " — Code.gs 에 clientCode 함수가 있는지 확인해 주세요.";
+    m.className = "gate-msg err";
+  })
+  .clientCode();
+</script>
 </body>
 </html>

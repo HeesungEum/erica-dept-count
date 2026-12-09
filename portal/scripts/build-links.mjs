@@ -33,13 +33,15 @@ const TIMEOUT_MS = 15000;
 // 구글 로그인 흔적
 const STRONG = [
   /GoogleAuthProvider/,                         // Firebase Auth (구글 제공자)
+  /GOOGLE_SIGN_IN_METHOD/,                      // Firebase Auth 구글 제공자 (압축된 번들에서도 남는 이름)
+  /setCustomParameters\(\{[^}]*\bhd:/,         // 구글 로그인 도메인 제한 (hd: hanyang.ac.kr)
   /accounts\.google\.com\/gsi\//,               // Google Identity Services
   /google\.accounts\.(id|oauth2)\./,
   /apis\.google\.com\/js\/platform\.js/,        // 구형 Google Sign-In
   /firebaseui/i,
 ];
 const SIGN_IN = /signInWith(Popup|Redirect)/;
-const GOOGLE_PROVIDER = /["']google\.com["']/;
+const GOOGLE_PROVIDER = /["'`]google\.com["'`]/;
 
 async function get(url) {
   const ctrl = new AbortController();
@@ -58,9 +60,9 @@ function scriptRefs(text, base) {
   const patterns = [
     /<script[^>]+src=["']([^"']+)["']/gi,
     /<link[^>]+rel=["']modulepreload["'][^>]+href=["']([^"']+)["']/gi,
-    /(?:import|export)\s[^"';]*?from\s*["']([^"']+)["']/g,
-    /import\s*\(\s*["']([^"']+)["']\s*\)/g,
-    /import\s*["']([^"']+\.m?js)["']/g,
+    /\b(?:import|export)\b[^"'`;]*?\bfrom\s*["'`]([^"'`]+)["'`]/g,   // 압축본 import{a}from"./x.js" 포함
+    /\bimport\s*\(\s*["'`]([^"'`]+)["'`]\s*\)/g,
+    /\bimport\s*["'`]([^"'`]+\.m?js)["'`]/g,
     /["'](\/(?:_next|assets|static|js)\/[^"']+\.m?js)["']/g,   // 번들러 청크
   ];
   for (const re of patterns) {

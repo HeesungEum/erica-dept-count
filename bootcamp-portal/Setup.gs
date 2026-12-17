@@ -47,7 +47,7 @@ function setup() {
 
   // 3) 설정
   var cfg = {
-    PORTAL_TITLE: ['2027 첨단산업 인재양성 부트캠프(문제해결형) 사업신청서 작성 포털', '상단 제목'],
+    PORTAL_TITLE: ['문제해결형 부트캠프 사업신청서 작성 포털', '상단 제목'],
     ADMIN_EMAILS: [me, '관리자(집필·행정 주관) 이메일, 쉼표로 구분'],
     ALLOWED_DOMAIN: [String(me).split('@')[1] || '', '이 도메인 계정만 제출 가능 (비우면 제한 없음)'],
     SUBMIT_POLICY: ['domain', 'domain = 도메인 계정 누구나 제출 / tf = TF명단에 이메일이 등록된 부서원과 관리자만 제출'],

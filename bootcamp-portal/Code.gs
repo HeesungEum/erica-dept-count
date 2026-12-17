@@ -12,7 +12,7 @@ function doGet() {
   } catch (e) { boot = 'null'; }
   t.boot = boot;
   return t.evaluate()
-    .setTitle('부트캠프 사업신청서 작성 포털')
+    .setTitle('문제해결형 부트캠프 사업신청서 작성 포털')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.DEFAULT);
 }

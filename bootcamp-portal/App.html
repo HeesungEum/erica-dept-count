@@ -486,7 +486,8 @@
     var d = S.data, isAdmin = d.user.isAdmin;
     var depts = activeDepts().filter(function (dp) { return deptItems(dp.id).length; });
     var seg = '<div class="seg"><button data-act="statusView" data-v="matrix" class="' + (S.statusView === 'matrix' ? 'on' : '') + '">항목×부서 매트릭스</button><button data-act="statusView" data-v="list" class="' + (S.statusView === 'list' ? 'on' : '') + '">제출 목록' + (isAdmin ? '·검토' : '') + '</button></div>';
-    var html = '<div class="page-head"><div><h2>제출 현황</h2><p>' + (isAdmin ? '제출 파일을 확인하고 검토 상태(검토중·보완요청·반영완료)를 지정할 수 있습니다.' : '전체 항목의 부서별 제출 상태입니다.') + '</p></div>' + seg + '</div>';
+    var html = '<div class="page-head"><div><h2>제출 현황</h2><p>' + (isAdmin ? '제출 파일을 확인하고 검토 상태(검토중·보완요청·반영완료)를 지정할 수 있습니다.' : '전체 항목의 부서별 제출 상태입니다.') + '</p></div><div style="display:flex;gap:8px;flex-wrap:wrap">' + seg +
+      (isAdmin ? '<button class="btn primary" data-act="buildPack">📦 목차순서 합본 패키지 만들기</button>' : '') + '</div></div>';
     if (S.statusView === 'matrix') {
       html += '<div class="card" style="padding:10px 12px"><div class="legend"><span><span class="dot 미제출"></span> 미제출</span><span><span class="dot 제출완료"></span> 제출완료</span><span><span class="dot 검토중"></span> 검토중</span><span><span class="dot 보완요청"></span> 보완요청</span><span><span class="dot 반영완료"></span> 반영완료</span><span><span class="dot ref"></span> 제안 배정(미확정)</span><span>· 칸의 글자: 주=주관 협=협조 자=자료제공</span></div></div>' +
         '<div class="table-wrap matrix" style="margin-top:10px;max-height:72vh"><table><thead><tr><th>작성항목</th>' + depts.map(function (dp) { return '<th title="' + esc(dp.name) + '">' + esc(dp.short || dp.name) + '</th>'; }).join('') + '<th>종합</th></tr></thead><tbody>' +
@@ -794,6 +795,18 @@
         if (confirm('이 배정을 삭제할까요?')) save('deleteAssign', { id: el.dataset.id }, '삭제되었습니다.');
         break;
       case 'editItem': editItem(el.dataset.id); break;
+      case 'buildPack':
+        if (!confirm('각 부서의 최신 제출본을 목차 순서대로 번호를 붙여 새 폴더에 복사합니다. (원본은 그대로 유지, 파일 수에 따라 1~2분 걸릴 수 있음) 진행할까요?')) break;
+        el.disabled = true; el.textContent = '패키지 생성 중…';
+        write('buildMergePack', {}).then(function (r) {
+          var miss = r.missing.length ? '<div class="subhead">아직 제출되지 않은 항목 (' + r.missing.length + ')</div><div class="table-wrap" style="max-height:260px;overflow:auto"><table><tbody>' +
+            r.missing.map(function (m) { return '<tr><td class="nowrap"><b>' + esc(m.itemId) + '</b></td><td>' + esc(m.title) + '</td><td class="nowrap">' + esc(m.dept) + (m.role ? ' (' + esc(m.role) + ')' : '') + '</td></tr>'; }).join('') + '</tbody></table></div>' : '<p class="small">누락된 항목이 없습니다.</p>';
+          openModal('합본 패키지가 만들어졌습니다',
+            '<p><b>' + esc(r.copied) + '개</b> 파일을 목차 순서대로 복사했습니다.' + (r.notHangul ? ' <span class="badge orange">한글 파일 아님 ' + r.notHangul + '</span>' : '') + '</p>' +
+            '<p><a class="btn primary" href="' + esc(r.folderUrl) + '" target="_blank">📁 ' + esc(r.folderName) + ' 폴더 열기</a> <a class="btn" href="' + esc(r.sheetUrl) + '" target="_blank">📋 합본 순서표</a></p>' + miss +
+            '<p class="help">한글에서 폴더의 첫 파일을 연 뒤 나머지를 번호 순서대로 끼워 넣어 합치세요. 파일명 앞 4자리 번호가 목차 순서입니다.</p>');
+        }).catch(function (x) { toast(x, true); }).then(function () { rerender(); });
+        break;
       case 'refreshCache': save('refreshCache', {}, '시트의 최신 내용을 반영했습니다.', el); break;
       case 'saveItem': var iv = formVals(root); iv.id = root.dataset.id; save('saveItem', iv, null, el); break;
     }

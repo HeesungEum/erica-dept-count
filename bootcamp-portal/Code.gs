@@ -411,3 +411,96 @@ API_.deleteResource = function (p, user) {
   Db.remove('resources', 'id', p.id);
   log_(user, 'resource.delete', p.id);
 };
+
+/* ───────────────────────── 목차 순서 합본 패키지 ───────────────────────── */
+
+/**
+ * 각 (항목 × 부서)의 최신 버전 제출 파일을 목차 순서대로 번호를 붙여
+ * 03_취합·편집본/합본_일시/ 폴더로 복사하고, 누락 현황이 담긴 '합본 순서표' 시트를 함께 만듭니다.
+ * 원본 제출 파일은 그대로 두며, 한글 파일(hwpx)을 하나로 합치지는 않습니다.
+ * 파일명: 0010_I-1_대학의 비전 및 목표_기획평가_v2.hwpx
+ */
+API_.buildMergePack = function (p, user, cfg) {
+  requireAdmin_(user);
+  if (!cfg.MERGE_FOLDER_ID) throw new Error('설정 시트에 MERGE_FOLDER_ID가 없습니다. setup()을 다시 실행하세요.');
+  var snap = snapshot_();
+  var deptById = {};
+  snap.depts.forEach(function (d) { deptById[d.id] = d; });
+  var items = snap.items.slice().sort(function (a, b) { return Number(a.order) - Number(b.order); });
+  var subs = snap.subs.filter(function (s) { return s.status !== '취소'; });
+  var RANK = { '주관': 3, '협조': 2, '자료제공': 1 };
+
+  var stamp = Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyyMMdd-HHmm');
+  var folder = childFolder_(DriveApp.getFolderById(cfg.MERGE_FOLDER_ID), '합본_' + stamp);
+
+  var rows = [['순서', '장', '항목ID', '항목명', '배정쪽수', '부서', '역할', '상태', '제출자', '제출일시', '버전', '합본 파일명', '비고']];
+  var seq = 0, copied = 0, missing = [], notHangul = 0;
+
+  items.forEach(function (it) {
+    if (it.kind === '해당없음') return;
+    var role = {}, lead = {};   // role: 가장 높은 역할 / lead: 항목 단위(추진 개요) 역할 — 정렬 우선
+    snap.assigns.forEach(function (a) {
+      if (a.itemId !== it.id || a.state === '제안') return;
+      if ((RANK[a.role] || 0) > (RANK[role[a.deptId]] || 0)) role[a.deptId] = a.role;
+      if (!a.pointId && (RANK[a.role] || 0) > (RANK[lead[a.deptId]] || 0)) lead[a.deptId] = a.role;
+    });
+    var byDept = {};
+    subs.forEach(function (s) { if (s.itemId === it.id) (byDept[s.deptId] = byDept[s.deptId] || []).push(s); });
+    var ids = Object.keys(role);
+    Object.keys(byDept).forEach(function (d) { if (ids.indexOf(d) < 0) ids.push(d); });
+    ids.sort(function (a, b) {
+      return ((RANK[lead[b] || role[b]] || 0) - (RANK[lead[a] || role[a]] || 0)) ||
+        ((RANK[role[b]] || 0) - (RANK[role[a]] || 0)) ||
+        (Number((deptById[a] || {}).order || 0) - Number((deptById[b] || {}).order || 0));
+    });
+    var wrote = false;
+    ids.forEach(function (did) {
+      var dept = deptById[did] || { name: did, short: did };
+      var list = byDept[did] || [];
+      if (!list.length) {
+        if (role[did] === '주관' || role[did] === '협조') {
+          rows.push(['', it.chapter, it.id, it.title, it.pages, dept.name, role[did], '미제출', '', '', '', '', '']);
+          missing.push({ itemId: it.id, title: it.title, dept: dept.name, role: role[did] });
+        }
+        return;
+      }
+      var maxV = list.reduce(function (m, s) { return Math.max(m, Number(s.version) || 0); }, 0);
+      list.filter(function (s) { return (Number(s.version) || 0) === maxV; })
+        .sort(function (a, b) { return String(a.at).localeCompare(String(b.at)); })
+        .forEach(function (s) {
+          seq += 10;
+          var m = /\.[A-Za-z0-9]+$/.exec(s.fileName || '');
+          var ext = m ? m[0] : '';
+          var title = safeName_(it.title).slice(0, 30);
+          var name = ('0000' + seq).slice(-4) + '_' + it.id + '_' + title + '_' + safeName_(dept.short || dept.name) + '_v' + maxV + ext;
+          var note = role[did] ? '' : '배정 외 제출';
+          if (!/^\.hwpx?$/i.test(ext)) { notHangul++; note = (note ? note + ' / ' : '') + '한글 파일 아님'; }
+          try {
+            DriveApp.getFileById(s.fileId).makeCopy(name, folder);
+            copied++;
+          } catch (e) {
+            name = ''; note = (note ? note + ' / ' : '') + '복사 실패(원본 삭제됨?)';
+          }
+          rows.push([seq, it.chapter, it.id, it.title, it.pages, dept.name, role[did] || '', s.status, s.name, s.at, maxV, name, note]);
+          wrote = true;
+        });
+    });
+    if (!ids.length && it.kind === '본문') {
+      rows.push(['', it.chapter, it.id, it.title, it.pages, '(배정 부서 없음)', '', '미배정', '', '', '', '', '']);
+      missing.push({ itemId: it.id, title: it.title, dept: '(배정 부서 없음)', role: '' });
+    }
+  });
+
+  var sheetUrl = '';
+  var book = SpreadsheetApp.create('합본 순서표_' + stamp);
+  var sh = book.getSheets()[0];
+  sh.setName('합본 순서');
+  sh.getRange(1, 1, rows.length, rows[0].length).setValues(rows);
+  sh.getRange(1, 1, 1, rows[0].length).setFontWeight('bold').setBackground('#e8f0fb');
+  sh.setFrozenRows(1);
+  DriveApp.getFileById(book.getId()).moveTo(folder);
+  sheetUrl = book.getUrl();
+
+  log_(user, 'mergepack', folder.getName() + ' / 복사 ' + copied + ' / 누락 ' + missing.length);
+  return { folderName: folder.getName(), folderUrl: folder.getUrl(), sheetUrl: sheetUrl, copied: copied, missing: missing, notHangul: notHangul };
+};

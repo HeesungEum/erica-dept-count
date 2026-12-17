@@ -39,7 +39,9 @@ function setup() {
   Db.setSpreadsheet(spreadsheet);
   Object.keys(SCHEMA).forEach(function (t) {
     if (!spreadsheet.getSheetByName(SCHEMA[t].sheet) || fresh) Db.ensureSheet(spreadsheet, t);
+    else Db.ensureColumns(spreadsheet, t);
   });
+  migrateNoCollab_(spreadsheet, props);
   if (fresh) {
     var def = spreadsheet.getSheetByName('Sheet1') || spreadsheet.getSheetByName('시트1');
     if (def) spreadsheet.deleteSheet(def);
@@ -50,7 +52,7 @@ function setup() {
     PORTAL_TITLE: ['문제해결형 부트캠프 사업신청서 작성 포털', '상단 제목'],
     ADMIN_EMAILS: [me, '관리자(집필·행정 주관) 이메일, 쉼표로 구분'],
     ALLOWED_DOMAIN: [String(me).split('@')[1] || '', '이 도메인 계정만 제출 가능 (비우면 제한 없음)'],
-    SUBMIT_POLICY: ['domain', 'domain = 도메인 계정 누구나 제출 / tf = TF명단에 이메일이 등록된 부서원과 관리자만 제출'],
+    SUBMIT_POLICY: ['tf', 'domain = 도메인 계정 누구나 제출 / tf = TF명단에 이메일이 등록된 부서원과 관리자만 제출'],
     DRAFT_DEADLINE: ['2026-12-23', 'TF 부서별 초안 제출 마감일'],
     FINAL_DEADLINE: ['2027-01-11', '본신청 마감일'],
     PAGE_LIMIT: ['200', '본문 쪽수 제한'],
@@ -116,10 +118,12 @@ function seedTf_(me) {
 }
 
 var ROLE_CODE_ = { '주': '주관', '협': '협조', '자': '자료제공' };
+// 2차 개편: 역할은 '주관'과 '협조'만 사용하고, 협조는 주관 부서가 작성 중 직접 요청한다.
+// 따라서 초기 데이터에는 주관 배정만 넣는다.
 
 function parseAssign_(spec) {
   if (!spec) return [];
-  return spec.split(',').map(function (tok) {
+  return spec.split(',').filter(function (tok) { return /:주[+*]?\s*$/.test(tok.trim()); }).map(function (tok) {
     tok = tok.trim();
     var flag = '';
     var last = tok.slice(-1);
@@ -131,6 +135,23 @@ function parseAssign_(spec) {
       state: flag === '+' ? '제안' : '확정'
     };
   });
+}
+
+/** 1회만: 이전에 넣어 둔 협조·자료요청 배정을 모두 삭제(주관만 남김) */
+function migrateNoCollab_(spreadsheet, props) {
+  if (props.getProperty('MIG_NO_COLLAB')) return;
+  var sh = spreadsheet.getSheetByName(SCHEMA.assigns.sheet);
+  if (sh && sh.getLastRow() > 1) {
+    var vals = sh.getDataRange().getValues();
+    var ri = vals[0].indexOf('역할');
+    if (ri >= 0) {
+      var keep = vals.slice(1).filter(function (r) { return String(r[ri]) === '주관'; });
+      sh.getRange(2, 1, sh.getLastRow() - 1, vals[0].length).clearContent();
+      if (keep.length) sh.getRange(2, 1, keep.length, vals[0].length).setValues(keep);
+      Logger.log('협조·자료 배정 ' + (vals.length - 1 - keep.length) + '건 삭제');
+    }
+  }
+  props.setProperty('MIG_NO_COLLAB', '1');
 }
 
 function seedItems_(me) {

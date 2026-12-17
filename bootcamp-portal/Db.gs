@@ -33,7 +33,8 @@ var SCHEMA = {
   assigns: {
     sheet: '배정',
     cols: [['id', '배정ID'], ['itemId', '항목ID'], ['pointId', '요소ID'], ['deptId', '부서ID'], ['role', '역할'],
-           ['basis', '근거'], ['state', '확정여부'], ['note', '비고'], ['updatedBy', '수정자'], ['updatedAt', '수정일시']]
+           ['basis', '근거'], ['state', '확정여부'], ['note', '비고'], ['updatedBy', '수정자'], ['updatedAt', '수정일시'],
+           ['request', '협조요청내용'], ['due', '회신기한'], ['reqDept', '요청부서ID'], ['reqBy', '요청자'], ['reqAt', '요청일시'], ['mailed', '메일발송']]
   },
   subs: {
     sheet: '제출',
@@ -211,7 +212,22 @@ var Db = (function () {
     return sh;
   }
 
+  /** 기존 시트에 새로 생긴 열(헤더)을 오른쪽 끝에 추가 */
+  function ensureColumns(spreadsheet, table) {
+    var def = SCHEMA[table];
+    var sh = spreadsheet.getSheetByName(def.sheet);
+    if (!sh) return;
+    var lastCol = Math.max(sh.getLastColumn(), 1);
+    var header = sh.getRange(1, 1, 1, lastCol).getValues()[0];
+    var add = def.cols.map(function (c) { return c[1]; }).filter(function (h) { return header.indexOf(h) < 0; });
+    if (!add.length) return;
+    var start = header.filter(String).length + 1;
+    sh.getRange(1, start, 1, add.length).setValues([add]).setFontWeight('bold').setBackground('#e8f0fb');
+    hmCache = {};
+  }
+
   return {
+    ensureColumns: ensureColumns,
     ss: ss, all: all, insert: insert, insertMany: insertMany, update: update, remove: remove,
     ensureSheet: ensureSheet, clearMemo: function () { memo = {}; hmCache = {}; },
     takeDirty: function () { var k = Object.keys(dirty); dirty = {}; return k; },

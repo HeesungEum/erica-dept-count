@@ -1,0 +1,809 @@
+<script>
+(function () {
+  'use strict';
+
+  /* ═════════════════════ 기본 유틸 ═════════════════════ */
+  var S = { data: null, route: 'dashboard', open: {}, f: { q: '', ch: '', dept: '', st: '', proposed: false },
+            deptSel: '', form: null, peopleQ: '', statusView: 'matrix', subsFilter: { dept: '', st: '' } };
+  var ROLE_RANK = { '주관': 3, '협조': 2, '자료제공': 1 };
+  var STAGE = { '미제출': 0, '보완요청': 1, '제출완료': 2, '검토중': 3, '반영완료': 4 };
+  var STATUSES = ['제출완료', '검토중', '보완요청', '반영완료'];
+
+  function $(sel, root) { return (root || document).querySelector(sel); }
+  function $all(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function run(action, payload) {
+    return new Promise(function (resolve, reject) {
+      google.script.run.withSuccessHandler(resolve).withFailureHandler(function (e) {
+        reject(e && e.message ? e.message : String(e));
+      }).api(action, payload || {});
+    });
+  }
+  function toast(msg, isErr) {
+    var t = $('#toast');
+    t.textContent = msg; t.className = 'toast' + (isErr ? ' err' : ''); t.hidden = false;
+    clearTimeout(toast._t); toast._t = setTimeout(function () { t.hidden = true; }, isErr ? 6000 : 3200);
+  }
+  function openModal(title, html, onMount) {
+    $('#modalTitle').textContent = title; $('#modalBody').innerHTML = html; $('#modal').hidden = false;
+    if (onMount) onMount($('#modalBody'));
+  }
+  function closeModal() { $('#modal').hidden = true; $('#modalBody').innerHTML = ''; }
+  function todayStr() {
+    var d = new Date(Date.now() + 9 * 3600 * 1000); // KST
+    return d.toISOString().slice(0, 10);
+  }
+  function dday(dateStr) {
+    if (!dateStr) return null;
+    var a = new Date(todayStr() + 'T00:00:00Z'), b = new Date(String(dateStr).slice(0, 10) + 'T00:00:00Z');
+    return Math.round((b - a) / 86400000);
+  }
+  function ddayLabel(n) { return n === null ? '-' : n > 0 ? 'D-' + n : n === 0 ? 'D-DAY' : 'D+' + (-n); }
+  function fmtDate(s) {
+    if (!s) return '';
+    var m = String(s).match(/(\d{4})-(\d{2})-(\d{2})/);
+    if (!m) return s;
+    var wd = '일월화수목금토'[new Date(m[1] + '-' + m[2] + '-' + m[3] + 'T00:00:00Z').getUTCDay()];
+    return Number(m[2]) + '.' + Number(m[3]) + '.(' + wd + ')';
+  }
+
+  /* ═════════════════════ 데이터 가공 ═════════════════════ */
+  var IX = {};
+  function index() {
+    var d = S.data;
+    IX.dept = {}; d.depts.forEach(function (x) { IX.dept[x.id] = x; });
+    IX.item = {}; d.items.forEach(function (x) { IX.item[x.id] = x; });
+    d.items.sort(function (a, b) { return Number(a.order) - Number(b.order); });
+    d.depts.sort(function (a, b) { return Number(a.order) - Number(b.order); });
+    IX.points = {}; d.points.forEach(function (p) { (IX.points[p.itemId] = IX.points[p.itemId] || []).push(p); });
+    Object.keys(IX.points).forEach(function (k) { IX.points[k].sort(function (a, b) { return Number(a.order) - Number(b.order); }); });
+    IX.assign = {}; d.assigns.forEach(function (a) { (IX.assign[a.itemId] = IX.assign[a.itemId] || []).push(a); });
+    IX.subs = {}; d.subs.forEach(function (s) {
+      if (s.status === '취소') return;
+      var k = s.itemId + '|' + s.deptId; (IX.subs[k] = IX.subs[k] || []).push(s);
+    });
+    Object.keys(IX.subs).forEach(function (k) {
+      IX.subs[k].sort(function (a, b) { return (Number(b.version) - Number(a.version)) || String(b.at).localeCompare(String(a.at)); });
+    });
+    IX.chapters = [];
+    var seen = {};
+    d.items.forEach(function (it) { if (!seen[it.chapter]) { seen[it.chapter] = 1; IX.chapters.push(it.chapter); } });
+  }
+  function activeDepts() { return S.data.depts.filter(function (d) { return d.active !== 'N'; }); }
+  function deptName(id) { return IX.dept[id] ? IX.dept[id].name : id; }
+  function deptShort(id) { return IX.dept[id] ? (IX.dept[id].short || IX.dept[id].name) : id; }
+
+  /** 항목에 배정된 부서 요약 { deptId: {role, roles[], proposed, pointLevelOnly} } */
+  function itemDepts(itemId) {
+    var out = {};
+    (IX.assign[itemId] || []).forEach(function (a) {
+      var o = out[a.deptId] || (out[a.deptId] = { deptId: a.deptId, role: '', roles: [], proposed: true, item: false });
+      if (o.roles.indexOf(a.role) < 0) o.roles.push(a.role);
+      if ((ROLE_RANK[a.role] || 0) > (ROLE_RANK[o.role] || 0)) o.role = a.role;
+      if (a.state !== '제안') o.proposed = false;
+      if (!a.pointId) o.item = true;
+    });
+    return Object.keys(out).map(function (k) { return out[k]; })
+      .sort(function (a, b) { return (ROLE_RANK[b.role] - ROLE_RANK[a.role]) || (Number((IX.dept[a.deptId] || {}).order) - Number((IX.dept[b.deptId] || {}).order)); });
+  }
+  function latestSub(itemId, deptId) { var l = IX.subs[itemId + '|' + deptId]; return l && l.length ? l[0] : null; }
+  function pairStatus(itemId, deptId) { var s = latestSub(itemId, deptId); return s ? s.status : '미제출'; }
+  function itemStatus(it) {
+    if (it.kind === '해당없음') return '해당없음';
+    var ds = itemDepts(it.id).filter(function (x) { return !x.proposed; });
+    if (!ds.length) return '미제출';
+    var sts = ds.map(function (x) { return pairStatus(it.id, x.deptId); });
+    var done = sts.filter(function (s) { return s !== '미제출'; }).length;
+    if (!done) return '미제출';
+    if (sts.indexOf('보완요청') >= 0) return '보완요청';
+    if (done < sts.length) return '일부제출';
+    var min = sts.reduce(function (m, s) { return Math.min(m, STAGE[s]); }, 9);
+    return Object.keys(STAGE).filter(function (k) { return STAGE[k] === min; })[0];
+  }
+  function deptItems(deptId) {
+    return S.data.items.filter(function (it) {
+      return it.kind !== '해당없음' && (IX.assign[it.id] || []).some(function (a) { return a.deptId === deptId; });
+    });
+  }
+  function myDept() { return (S.data.user.deptIds || [])[0] || ''; }
+
+  /* ═════════════════════ 공통 조각 ═════════════════════ */
+  function chip(deptId, role, proposed, extra) {
+    var mine = (S.data.user.deptIds || []).indexOf(deptId) >= 0;
+    return '<span class="chip role-' + esc(role) + (proposed ? ' proposed' : '') + (mine ? ' mine' : '') + '" title="' +
+      esc(deptName(deptId) + ' · ' + role + (proposed ? ' (작성방법 검토 추가 제안)' : '')) + '"><span class="r">' +
+      esc(role === '자료제공' ? '자료' : role) + '</span>' + esc(deptShort(deptId)) + (extra || '') + '</span>';
+  }
+  function stBadge(st) { return '<span class="st st-' + esc(st) + '">' + esc(st) + '</span>'; }
+  function deptOptions(sel, withBlank, blankLabel) {
+    return (withBlank ? '<option value="">' + esc(blankLabel || '전체 부서') + '</option>' : '') +
+      activeDepts().map(function (d) {
+        return '<option value="' + esc(d.id) + '"' + (d.id === sel ? ' selected' : '') + '>' + esc(d.name) + '</option>';
+      }).join('');
+  }
+  function legend() {
+    var c = function (role, label) { return '<span class="chip role-' + role + '"><span class="r">' + label + '</span>부서</span>'; };
+    return '<div class="legend" style="margin-top:8px"><span>배정 구분:</span>' + c('주관', '주관') + c('협조', '협조') + c('자료제공', '자료') +
+      '<span class="chip proposed"><span class="r" style="background:var(--orange-600)">추가</span>작성방법 검토</span>' +
+      '<span class="muted">※ 점선(제안) 배정은 관리자 확정 전까지 진행률에서 제외 · 노란 테두리 = 내 부서</span></div>';
+  }
+
+  /* ═════════════════════ 라우팅 ═════════════════════ */
+  var PAGES = {};
+  function route() {
+    var h = (location.hash || '#dashboard').slice(1).split('/');
+    S.route = PAGES[h[0]] ? h[0] : 'dashboard';
+    S.routeArg = h[1] ? decodeURIComponent(h[1]) : '';
+    $all('#tabs a').forEach(function (a) { a.classList.toggle('active', a.dataset.tab === S.route); });
+    render();
+  }
+  function render() {
+    if (!S.data) return;
+    $('#app').innerHTML = PAGES[S.route]();
+    if (PAGES[S.route].mount) PAGES[S.route].mount();
+    window.scrollTo(0, S.keepScroll || 0); S.keepScroll = 0;
+  }
+  function rerender() { S.keepScroll = window.scrollY; render(); }
+
+  /* ═════════════════════ 대시보드 ═════════════════════ */
+  PAGES.dashboard = function () {
+    var d = S.data, cfg = d.config;
+    var bodyItems = d.items.filter(function (i) { return i.kind !== '해당없음'; });
+    var sts = bodyItems.map(itemStatus);
+    var cnt = function (pred) { return sts.filter(pred).length; };
+    var submitted = cnt(function (s) { return s !== '미제출'; });
+    var complete = cnt(function (s) { return s === '반영완료' || s === '검토중' || s === '제출완료'; });
+    var pct = bodyItems.length ? Math.round(submitted / bodyItems.length * 100) : 0;
+
+    var keyDates = d.schedule.filter(function (s) { return s.type === '마감'; });
+    var cards = keyDates.slice(0, 4).map(function (s) {
+      var n = dday(s.start);
+      return '<div class="card stat ' + (n !== null && n < 0 ? 'done' : n !== null && n <= 3 ? 'urgent' : '') + '">' +
+        '<div class="label">' + esc(s.title) + '</div><div class="value">' + ddayLabel(n) + '</div>' +
+        '<div class="sub">' + fmtDate(s.start) + (s.note ? ' · ' + esc(s.note) : '') + '</div></div>';
+    }).join('');
+
+    // 쪽수 배분
+    var limit = Number(cfg.PAGE_LIMIT) || 200;
+    var colors = ['#0f3160', '#1a5296', '#2d6fbf', '#3a8c5f', '#c9a227'];
+    var byCh = {}; var total = 0;
+    d.items.forEach(function (i) { if (i.kind === '본문') { byCh[i.chapter] = (byCh[i.chapter] || 0) + Number(i.pages || 0); total += Number(i.pages || 0); } });
+    var chs = Object.keys(byCh);
+    var pagebar = chs.map(function (c, k) {
+      return '<span style="width:' + (byCh[c] / Math.max(total, limit) * 100) + '%;background:' + colors[k % colors.length] + '" title="' + esc(c) + ' ' + byCh[c] + '쪽">' + esc(c.split('.')[0]) + ' ' + byCh[c] + '</span>';
+    }).join('');
+
+    // 부서별 진행
+    var rows = activeDepts().map(function (dp) {
+      var its = deptItems(dp.id);
+      if (!its.length) return '';
+      var lead = its.filter(function (it) { return (IX.assign[it.id] || []).some(function (a) { return a.deptId === dp.id && a.role === '주관'; }); }).length;
+      var done = its.filter(function (it) { return pairStatus(it.id, dp.id) !== '미제출'; }).length;
+      var fix = its.filter(function (it) { return pairStatus(it.id, dp.id) === '보완요청'; }).length;
+      var last = d.subs.filter(function (s) { return s.deptId === dp.id && s.status !== '취소'; }).map(function (s) { return s.at; }).sort().pop() || '';
+      var p = Math.round(done / its.length * 100);
+      return '<tr><td><a href="#dept/' + esc(dp.id) + '">' + esc(dp.name) + '</a></td><td class="num">' + lead + '</td><td class="num">' + (its.length - lead) +
+        '</td><td style="min-width:140px"><div class="bar ' + (p === 100 ? 'green' : '') + '"><span style="width:' + p + '%"></span></div><div class="small muted">' + done + ' / ' + its.length + ' 항목</div></td>' +
+        '<td class="num">' + (fix ? '<span class="badge red">' + fix + '</span>' : '-') + '</td><td class="small muted nowrap">' + esc(String(last).slice(0, 16)) + '</td></tr>';
+    }).join('');
+
+    var today = todayStr();
+    var tl = d.schedule.map(function (s) {
+      var end = s.end || s.start;
+      var cls = end < today ? 'past' : (s.start <= today && today <= end ? 'today' : '');
+      return '<li class="' + cls + '"><span class="d">' + fmtDate(s.start) + (s.end ? ' ~ ' + fmtDate(s.end) : '') + '</span><span class="m ' + esc(s.type) + '"></span>' +
+        '<span><b>' + esc(s.title) + '</b>' + (s.note ? '<div class="small muted">' + esc(s.note) + '</div>' : '') + '</span></li>';
+    }).join('');
+
+    var my = myDept();
+    var myBox = '';
+    if (my) {
+      var mine = deptItems(my);
+      var todo = mine.filter(function (it) { var s = pairStatus(it.id, my); return s === '미제출' || s === '보완요청'; });
+      myBox = '<div class="card"><h3>내 부서: ' + esc(deptName(my)) + ' <span class="badge">' + mine.length + '개 항목</span></h3>' +
+        (todo.length ? '<p class="small">제출(보완)이 필요한 항목 ' + todo.length + '건</p><div class="chips">' + todo.map(function (it) {
+          return '<a class="chip" href="#submit" data-act="goSubmit" data-item="' + esc(it.id) + '" data-dept="' + esc(my) + '">' + esc(it.id) + ' ' + esc(it.title) + ' · ' + stBadge(pairStatus(it.id, my)) + '</a>';
+        }).join('') + '</div>' : '<p class="small muted">모든 배정 항목을 제출했습니다.</p>') +
+        '<div style="margin-top:10px"><a class="btn primary sm" href="#dept/' + esc(my) + '">부서 작성 페이지</a></div></div>';
+    }
+
+    return '<div class="page-head"><div><h2>대시보드</h2><p>교육부·KIAT 「첨단산업 인재양성 부트캠프(문제해결형)」 단독형 · 2027.3.1.~2028.2.29. · 국고 9억원</p></div>' +
+      '<a class="btn green" href="#submit">초안 제출하기</a></div>' +
+      (cfg.NOTICE ? '<div class="notice">📢 ' + esc(cfg.NOTICE) + '</div>' : '') +
+      '<div class="grid g4">' + cards + '</div>' +
+      '<div class="grid g3" style="margin-top:14px">' +
+      '<div class="card stat"><div class="label">작성항목 제출률</div><div class="value">' + pct + '<small>%</small></div><div class="bar" style="margin-top:8px"><span style="width:' + pct + '%"></span></div><div class="sub">' + submitted + ' / ' + bodyItems.length + ' 항목 (일부제출 포함)</div></div>' +
+      '<div class="card stat"><div class="label">보완요청</div><div class="value" style="color:var(--red-600)">' + cnt(function (s) { return s === '보완요청'; }) + '<small>건</small></div><div class="sub">전체 제출완료 ' + complete + '항목</div></div>' +
+      '<div class="card stat"><div class="label">본문 쪽수 배분</div><div class="value">' + total + '<small>/ ' + limit + '쪽</small></div><div class="pagebar" style="margin-top:8px">' + pagebar + '</div></div>' +
+      '</div>' +
+      '<div class="grid g2" style="margin-top:14px;align-items:start"><div>' + myBox +
+      '<div class="card"><h3>부서별 진행 현황</h3><div class="table-wrap"><table><thead><tr><th>부서</th><th class="num">주관</th><th class="num">협조·자료</th><th>제출 진행</th><th class="num">보완</th><th>최근 제출</th></tr></thead><tbody>' + rows + '</tbody></table></div></div></div>' +
+      '<div class="card"><h3>추진 일정</h3><ul class="timeline">' + tl + '</ul>' +
+      (cfg.rootFolderUrl ? '<p class="small" style="margin-top:12px"><a href="' + esc(cfg.submitFolderUrl) + '" target="_blank">📁 부서별 제출 폴더(구글 드라이브)</a></p>' : '') +
+      '</div></div>';
+  };
+
+  /* ═════════════════════ 작성항목·배정 ═════════════════════ */
+  PAGES.items = function () {
+    var d = S.data, f = S.f, isAdmin = d.user.isAdmin;
+    var q = f.q.trim().toLowerCase();
+    var html = '<div class="page-head"><div><h2>작성항목 · 부서 배정</h2><p>사업계획서 양식의 <b>작성방법 단위</b>로 세분화한 작성요소와 담당부서입니다. 항목을 누르면 작성방법과 제출 현황이 펼쳐집니다.</p></div>' +
+      '<div><button class="btn sm" data-act="expandAll">모두 펼치기</button> <button class="btn sm" data-act="collapseAll">모두 접기</button></div></div>' +
+      '<div class="card" style="padding:12px 14px"><div class="toolbar" style="margin:0">' +
+      '<input class="grow" type="text" id="fq" placeholder="항목명·작성방법 검색" value="' + esc(f.q) + '">' +
+      '<select id="fch"><option value="">전체 장</option>' + IX.chapters.map(function (c) { return '<option' + (c === f.ch ? ' selected' : '') + '>' + esc(c) + '</option>'; }).join('') + '</select>' +
+      '<select id="fdept">' + deptOptions(f.dept, true) + '</select>' +
+      '<select id="fst"><option value="">전체 상태</option>' + ['미제출', '일부제출', '제출완료', '검토중', '보완요청', '반영완료', '해당없음'].map(function (s) { return '<option' + (s === f.st ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select>' +
+      '<label class="check" style="padding:0"><input type="checkbox" id="fprop"' + (f.proposed ? ' checked' : '') + '> 제안 배정 포함 항목만</label>' +
+      '</div>' + legend() + '</div>';
+
+    var shown = 0;
+    IX.chapters.forEach(function (ch) {
+      if (f.ch && f.ch !== ch) return;
+      var its = d.items.filter(function (it) { return it.chapter === ch; }).filter(function (it) {
+        var pts = IX.points[it.id] || [];
+        var as = IX.assign[it.id] || [];
+        if (f.dept && !as.some(function (a) { return a.deptId === f.dept; })) return false;
+        if (f.proposed && !as.some(function (a) { return a.state === '제안'; })) return false;
+        if (f.st && itemStatus(it) !== f.st) return false;
+        if (q) {
+          var hay = (it.id + ' ' + it.title + ' ' + it.note + ' ' + pts.map(function (p) { return p.text; }).join(' ')).toLowerCase();
+          if (hay.indexOf(q) < 0) return false;
+        }
+        return true;
+      });
+      if (!its.length) return;
+      shown += its.length;
+      var pg = its.reduce(function (m, it) { return m + (it.kind === '본문' ? Number(it.pages || 0) : 0); }, 0);
+      html += '<section class="chapter"><h3><span>' + esc(ch) + '</span><span class="small muted">' + (pg ? pg + '쪽' : '') + '</span></h3>' +
+        its.map(function (it) { return itemCard(it, isAdmin); }).join('') + '</section>';
+    });
+    if (!shown) html += '<div class="card empty">조건에 맞는 항목이 없습니다.</div>';
+    return html;
+  };
+  PAGES.items.mount = function () {
+    var deb;
+    $('#fq').addEventListener('input', function (e) { clearTimeout(deb); var v = e.target.value; deb = setTimeout(function () { S.f.q = v; rerender(); var el = $('#fq'); el.focus(); el.setSelectionRange(v.length, v.length); }, 250); });
+    $('#fch').onchange = function (e) { S.f.ch = e.target.value; rerender(); };
+    $('#fdept').onchange = function (e) { S.f.dept = e.target.value; rerender(); };
+    $('#fst').onchange = function (e) { S.f.st = e.target.value; rerender(); };
+    $('#fprop').onchange = function (e) { S.f.proposed = e.target.checked; rerender(); };
+    if (S.routeArg) { S.open[S.routeArg] = true; var el = document.getElementById('item-' + S.routeArg); if (el) { el.classList.add('open'); setTimeout(function () { el.scrollIntoView({ block: 'start' }); window.scrollBy(0, -120); }, 30); } }
+  };
+
+  function itemCard(it, isAdmin) {
+    var ds = itemDepts(it.id);
+    var st = itemStatus(it);
+    var pts = IX.points[it.id] || [];
+    var na = it.kind === '해당없음';
+    var head = '<div class="item-head" data-act="toggleItem" data-id="' + esc(it.id) + '">' +
+      '<div class="item-id">' + esc(it.id) + '</div>' +
+      '<div><div class="item-title">' + esc(it.title) + '</div><div class="item-meta"><div class="chips">' +
+      ds.map(function (x) { return chip(x.deptId, x.role, x.proposed); }).join('') + '</div>' +
+      (it.note ? '<span class="small muted">' + esc(it.note) + '</span>' : '') + '</div></div>' +
+      '<div class="item-side">' + (it.kind === '본문' ? '<div class="pg">' + esc(it.pages) + '<span class="small muted">쪽</span></div>' : '<span class="badge gray">' + esc(it.kind) + '</span>') +
+      '<div>' + stBadge(st) + '</div></div></div>';
+
+    var body = '<div class="item-body">';
+    // 항목 전체 배정
+    var itemLevel = (IX.assign[it.id] || []).filter(function (a) { return !a.pointId; });
+    body += '<div class="subhead">항목 담당부서 (추진 개요 배분)</div><div class="chips">' +
+      itemLevel.map(function (a) { return assignChip(a, isAdmin); }).join('') +
+      (isAdmin ? '<button class="btn sm" data-act="addAssign" data-item="' + esc(it.id) + '">+ 부서</button>' : '') + '</div>';
+
+    if (pts.length) {
+      body += '<div class="subhead">작성방법별 작성요소 · 담당</div><ul class="points">' + pts.map(function (p) {
+        var as = (IX.assign[it.id] || []).filter(function (a) { return a.pointId === p.id; });
+        return '<li><span class="no">' + esc(p.no) + '</span><span>' + esc(p.text) + '</span><span class="chips">' +
+          as.map(function (a) { return assignChip(a, isAdmin); }).join('') +
+          (isAdmin ? '<button class="btn sm" data-act="addAssign" data-item="' + esc(it.id) + '" data-point="' + esc(p.id) + '">+</button>' : '') + '</span></li>';
+      }).join('') + '</ul>';
+    }
+
+    if (!na) {
+      body += '<div class="subhead">부서별 제출 현황</div><div class="table-wrap"><table><thead><tr><th>부서</th><th>역할</th><th>상태</th><th>최신 파일</th><th>제출</th><th></th></tr></thead><tbody>' +
+        ds.map(function (x) {
+          var s = latestSub(it.id, x.deptId);
+          return '<tr><td>' + esc(deptName(x.deptId)) + (x.proposed ? ' <span class="badge orange">제안</span>' : '') + '</td><td>' + esc(x.roles.join('·')) + '</td><td>' + stBadge(s ? s.status : '미제출') +
+            (s && s.review ? '<div class="small muted">' + esc(s.review) + '</div>' : '') + '</td><td>' +
+            (s ? '<a href="' + esc(s.url) + '" target="_blank">' + esc(s.fileName) + '</a>' : '<span class="muted">-</span>') + '</td><td class="small nowrap">' +
+            (s ? esc(s.name) + '<br><span class="muted">' + esc(String(s.at).slice(0, 16)) + ' · v' + esc(s.version) + '</span>' : '') + '</td>' +
+            '<td><button class="btn sm" data-act="goSubmit" data-item="' + esc(it.id) + '" data-dept="' + esc(x.deptId) + '">제출</button></td></tr>';
+        }).join('') + '</tbody></table></div>';
+    }
+    if (isAdmin) {
+      body += '<div style="margin-top:10px"><button class="btn sm" data-act="editItem" data-id="' + esc(it.id) + '">항목 정보 수정 (쪽수·분류·마감·비고)</button></div>';
+    }
+    body += '</div>';
+    return '<div class="item' + (S.open[it.id] ? ' open' : '') + (na ? ' na' : '') + '" id="item-' + esc(it.id) + '">' + head + body + '</div>';
+  }
+  function assignChip(a, isAdmin) {
+    var extra = '';
+    if (isAdmin) {
+      if (a.state === '제안') extra += '<button title="확정" data-act="confirmAssign" data-id="' + esc(a.id) + '">✔</button>';
+      extra += '<button title="삭제" data-act="delAssign" data-id="' + esc(a.id) + '">✕</button>';
+    }
+    return chip(a.deptId, a.role, a.state === '제안', extra).replace('title="', 'title="근거: ' + esc(a.basis) + (a.note ? ' / ' + esc(a.note) : '') + '&#10;');
+  }
+
+  /* ═════════════════════ 부서별 작성 ═════════════════════ */
+  PAGES.dept = function () {
+    var d = S.data;
+    var id = S.routeArg || S.deptSel || myDept() || (activeDepts()[0] || {}).id;
+    S.deptSel = id;
+    var dp = IX.dept[id];
+    if (!dp) return '<div class="card empty">부서를 찾을 수 없습니다.</div>';
+    var its = deptItems(id);
+    var tf = d.tf.filter(function (t) { return t.deptId === id && t.status !== '비활성'; });
+    var rowsByRole = { '주관': [], '협조': [], '자료제공': [] };
+    its.forEach(function (it) {
+      var mine = (IX.assign[it.id] || []).filter(function (a) { return a.deptId === id; });
+      var role = mine.reduce(function (r, a) { return (ROLE_RANK[a.role] || 0) > (ROLE_RANK[r] || 0) ? a.role : r; }, '');
+      rowsByRole[role] = rowsByRole[role] || [];
+      rowsByRole[role].push({ it: it, mine: mine });
+    });
+    var done = its.filter(function (it) { return pairStatus(it.id, id) !== '미제출'; }).length;
+
+    var sec = Object.keys(rowsByRole).map(function (role) {
+      var list = rowsByRole[role];
+      if (!list.length) return '';
+      return '<div class="card"><h3>' + esc(role) + ' 항목 <span class="badge">' + list.length + '</span></h3><div class="table-wrap"><table><thead><tr><th style="width:90px">항목</th><th>작성 범위 (작성방법 기준)</th><th class="num">쪽</th><th>상태</th><th></th></tr></thead><tbody>' +
+        list.map(function (r) {
+          var it = r.it;
+          var whole = r.mine.some(function (a) { return !a.pointId; });
+          var pts = r.mine.filter(function (a) { return a.pointId; }).map(function (a) {
+            var p = (IX.points[it.id] || []).filter(function (x) { return x.id === a.pointId; })[0];
+            return p ? '<li><b>' + esc(p.no) + '</b> ' + esc(p.text) + ' <span class="badge ' + (a.role === '주관' ? '' : a.role === '협조' ? 'purple' : 'green') + '">' + esc(a.role) + '</span>' + (a.state === '제안' ? ' <span class="badge orange">제안</span>' : '') + '</li>' : '';
+          }).join('');
+          var s = latestSub(it.id, id);
+          return '<tr><td><a href="#items/' + esc(it.id) + '"><b>' + esc(it.id) + '</b></a></td><td><b>' + esc(it.title) + '</b>' + (whole ? ' <span class="badge gray">항목 전체</span>' : '') +
+            (pts ? '<ul class="small" style="margin:6px 0 0;padding-left:16px">' + pts + '</ul>' : '') + (it.note ? '<div class="small muted">※ ' + esc(it.note) + '</div>' : '') + '</td>' +
+            '<td class="num">' + (it.kind === '본문' ? esc(it.pages) : '-') + '</td><td class="nowrap">' + stBadge(s ? s.status : '미제출') +
+            (s ? '<div class="small"><a href="' + esc(s.url) + '" target="_blank">v' + esc(s.version) + ' 파일</a></div>' : '') + (s && s.review ? '<div class="small muted">' + esc(s.review) + '</div>' : '') + '</td>' +
+            '<td><button class="btn sm ' + (s ? '' : 'green') + '" data-act="goSubmit" data-item="' + esc(it.id) + '" data-dept="' + esc(id) + '">' + (s ? '재제출' : '제출') + '</button></td></tr>';
+        }).join('') + '</tbody></table></div></div>';
+    }).join('');
+
+    return '<div class="page-head"><div><h2>부서별 작성</h2><p>부서를 선택하면 배정된 항목(작성방법 단위)과 제출 상태를 확인하고 바로 제출할 수 있습니다.</p></div>' +
+      '<select id="deptPick" style="width:auto;min-width:220px">' + deptOptions(id) + '</select></div>' +
+      '<div class="grid g3"><div class="card stat"><div class="label">' + esc(dp.name) + '</div><div class="value">' + done + '<small>/ ' + its.length + ' 항목 제출</small></div><div class="bar" style="margin-top:8px"><span style="width:' + (its.length ? done / its.length * 100 : 0) + '%"></span></div><div class="sub">' + esc(dp.type) + (dp.note ? ' · ' + esc(dp.note) : '') + '</div></div>' +
+      '<div class="card" style="grid-column:span 2"><h3>TF 담당자 <a class="btn sm" href="#tf">TF 명단 관리</a></h3>' +
+      (tf.length ? '<div class="chips">' + tf.map(function (t) { return '<span class="chip"><b>' + esc(t.name) + '</b> ' + esc(t.position || '') + ' · ' + esc(t.role) + (t.email ? ' · ' + esc(t.email) : '') + '</span>'; }).join('') + '</div>' : '<p class="muted small">등록된 TF 담당자가 없습니다.</p>') +
+      (dp.folderUrl ? '<p class="small" style="margin:10px 0 0"><a href="' + esc(dp.folderUrl) + '" target="_blank">📁 ' + esc(dp.name) + ' 제출 폴더 열기</a></p>' : '<p class="small muted" style="margin:10px 0 0">첫 제출 시 구글 드라이브에 부서 폴더가 자동 생성됩니다.</p>') + '</div></div>' +
+      (sec || '<div class="card empty">배정된 항목이 없습니다.</div>');
+  };
+  PAGES.dept.mount = function () {
+    $('#deptPick').onchange = function (e) { S.deptSel = e.target.value; location.hash = '#dept/' + e.target.value; };
+  };
+
+  /* ═════════════════════ 초안 제출 ═════════════════════ */
+  function ensureForm() {
+    var u = S.data.user;
+    if (!S.form) {
+      var tfMe = S.data.tf.filter(function (t) { return t.email && t.email.toLowerCase() === u.email; })[0];
+      S.form = { deptId: myDept(), itemId: '', pointIds: [], name: tfMe ? tfMe.name : '', memo: '', files: [] };
+    }
+    if (S.route === 'submit' && S.routeArg && IX.item[S.routeArg]) { S.form.itemId = S.routeArg; S.routeArg = ''; }
+    return S.form;
+  }
+  PAGES.submit = function () {
+    var d = S.data, F = ensureForm(), cfg = d.config;
+    var dept = F.deptId;
+    var assigned = dept ? deptItems(dept) : [];
+    var aIds = {}; assigned.forEach(function (i) { aIds[i.id] = 1; });
+    var others = d.items.filter(function (i) { return !aIds[i.id] && i.kind !== '해당없음'; });
+    var itemOpts = '<option value="">— 작성항목 선택 —</option>' +
+      (assigned.length ? '<optgroup label="우리 부서 배정 항목">' + assigned.map(function (i) { return '<option value="' + esc(i.id) + '"' + (i.id === F.itemId ? ' selected' : '') + '>' + esc(i.id + ' ' + i.title) + '</option>'; }).join('') + '</optgroup>' : '') +
+      '<optgroup label="' + (assigned.length ? '기타 항목(배정 외 자료 제공)' : '전체 항목') + '">' + others.map(function (i) { return '<option value="' + esc(i.id) + '"' + (i.id === F.itemId ? ' selected' : '') + '>' + esc(i.id + ' ' + i.title) + '</option>'; }).join('') + '</optgroup>';
+    var pts = F.itemId ? (IX.points[F.itemId] || []) : [];
+    var ptHtml = pts.length ? '<label class="f">해당 작성요소 (선택)</label><div class="card" style="padding:8px 12px;box-shadow:none">' + pts.map(function (p) {
+      var mine = (IX.assign[F.itemId] || []).some(function (a) { return a.pointId === p.id && a.deptId === dept; });
+      return '<label class="check"><input type="checkbox" name="pt" value="' + esc(p.id) + '"' + (F.pointIds.indexOf(p.id) >= 0 ? ' checked' : '') + '><span><b>' + esc(p.no) + '</b> ' + esc(p.text) + (mine ? ' <span class="badge">우리 부서</span>' : '') + '</span></label>';
+    }).join('') + '</div>' : '';
+    var prev = F.itemId && dept ? (IX.subs[F.itemId + '|' + dept] || []) : [];
+    var fileList = F.files.map(function (f, i) {
+      return '<li><span>📄 ' + esc(f.name) + ' <span class="muted small">(' + (f.size / 1048576).toFixed(2) + 'MB)</span></span><button class="btn sm danger" data-act="rmFile" data-i="' + i + '">삭제</button></li>';
+    }).join('');
+    var it = IX.item[F.itemId];
+    var my = d.subs.filter(function (s) { return d.user.email && String(s.email).toLowerCase() === d.user.email; }).sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
+
+    return '<div class="page-head"><div><h2>부서별 초안 제출</h2><p>제출 파일은 구글 드라이브 <b>02_부서별 제출 / 부서명</b> 폴더에 <code>[항목ID]_부서_v버전_일시_원본파일명</code> 형식으로 저장됩니다.</p></div></div>' +
+      '<div class="notice">✍️ 작성양식(붙임3)의 서식을 유지하고, 표·도식은 디자인 없이 제출해 주세요. 마감: <b>' + esc(fmtDate(cfg.DRAFT_DEADLINE)) + ' ' + ddayLabel(dday(cfg.DRAFT_DEADLINE)) + '</b></div>' +
+      '<div class="grid g2" style="align-items:start"><div class="card">' +
+      '<label class="f">제출 부서 <span class="req">*</span></label><select id="sDept">' + deptOptions(dept, true, '— 부서 선택 —') + '</select>' +
+      '<label class="f">작성항목 <span class="req">*</span></label><select id="sItem">' + itemOpts + '</select>' +
+      (it ? '<div class="help">' + esc(it.chapter) + (it.kind === '본문' ? ' · 배정 ' + esc(it.pages) + '쪽' : '') + (it.note ? ' · ' + esc(it.note) : '') + '</div>' : '') +
+      ptHtml +
+      '<label class="f">제출자 성명 <span class="req">*</span></label><input type="text" id="sName" value="' + esc(F.name) + '" placeholder="홍길동">' +
+      '<div class="help">로그인 계정: ' + esc(d.user.email || '(확인 불가)') + '</div>' +
+      '<label class="f">메모 (변경사항·확인 요청 등)</label><textarea id="sMemo" placeholder="예) 2-1 시설현황 중 면적은 관재팀 확인 후 보완 예정">' + esc(F.memo) + '</textarea>' +
+      '<label class="f">파일 <span class="req">*</span></label><div class="drop" id="drop">파일을 끌어다 놓거나 <b>클릭</b>하여 선택 (hwp, hwpx, xlsx, pdf 등 · 1회 최대 ' + esc(cfg.MAX_UPLOAD_MB) + 'MB)<input type="file" id="sFile" multiple hidden></div>' +
+      '<ul class="filelist">' + fileList + '</ul>' +
+      '<div class="modal-foot"><button class="btn" data-act="resetForm">초기화</button><button class="btn green" id="sBtn" data-act="doSubmit">제출하기</button></div></div>' +
+      '<div><div class="card"><h3>이 항목의 이전 제출 ' + (prev.length ? '<span class="badge">' + prev.length + '</span>' : '') + '</h3>' +
+      (prev.length ? '<ul class="small" style="padding-left:16px;margin:0">' + prev.map(function (s) { return '<li><a href="' + esc(s.url) + '" target="_blank">v' + esc(s.version) + ' · ' + esc(s.fileName) + '</a> · ' + stBadge(s.status) + ' <span class="muted">' + esc(String(s.at).slice(0, 16)) + ' ' + esc(s.name) + '</span>' + (s.review ? '<div class="muted">검토: ' + esc(s.review) + '</div>' : '') + '</li>'; }).join('') + '</ul>' : '<p class="small muted">부서·항목을 선택하면 이전 제출본이 표시됩니다. 재제출 시 버전이 자동으로 올라갑니다.</p>') + '</div>' +
+      '<div class="card"><h3>내 제출 이력</h3>' + (my.length ? '<div class="table-wrap"><table><thead><tr><th>일시</th><th>부서·항목</th><th>상태</th><th></th></tr></thead><tbody>' + my.slice(0, 30).map(function (s) {
+        return '<tr><td class="small nowrap">' + esc(String(s.at).slice(5, 16)) + '</td><td class="small">' + esc(deptShort(s.deptId)) + ' · <b>' + esc(s.itemId) + '</b> v' + esc(s.version) + '<br><a href="' + esc(s.url) + '" target="_blank">' + esc(s.fileName) + '</a></td><td>' + stBadge(s.status) + '</td><td>' +
+          (s.status === '제출완료' ? '<button class="btn sm danger" data-act="withdraw" data-id="' + esc(s.id) + '">취소</button>' : '') + '</td></tr>';
+      }).join('') + '</tbody></table></div>' : '<p class="small muted">제출 이력이 없습니다.</p>') + '</div></div></div>';
+  };
+  PAGES.submit.mount = function () {
+    var F = S.form;
+    $('#sDept').onchange = function (e) { F.deptId = e.target.value; rerender(); };
+    $('#sItem').onchange = function (e) { F.itemId = e.target.value; F.pointIds = []; rerender(); };
+    $('#sName').oninput = function (e) { F.name = e.target.value; };
+    $('#sMemo').oninput = function (e) { F.memo = e.target.value; };
+    $all('input[name=pt]').forEach(function (c) {
+      c.onchange = function () { F.pointIds = $all('input[name=pt]:checked').map(function (x) { return x.value; }); };
+    });
+    var drop = $('#drop'), inp = $('#sFile');
+    drop.onclick = function () { inp.click(); };
+    inp.onchange = function () { addFiles(inp.files); };
+    drop.ondragover = function (e) { e.preventDefault(); drop.classList.add('over'); };
+    drop.ondragleave = function () { drop.classList.remove('over'); };
+    drop.ondrop = function (e) { e.preventDefault(); drop.classList.remove('over'); addFiles(e.dataTransfer.files); };
+  };
+  function addFiles(list) {
+    Array.prototype.forEach.call(list, function (f) { S.form.files.push(f); });
+    rerender();
+  }
+  function readB64(file) {
+    return new Promise(function (resolve, reject) {
+      var r = new FileReader();
+      r.onload = function () { resolve(String(r.result).split(',')[1] || ''); };
+      r.onerror = function () { reject('파일을 읽을 수 없습니다: ' + file.name); };
+      r.readAsDataURL(file);
+    });
+  }
+  function doSubmit() {
+    var F = S.form, cfg = S.data.config;
+    if (!F.deptId) return toast('제출 부서를 선택하세요.', true);
+    if (!F.itemId) return toast('작성항목을 선택하세요.', true);
+    if (!String(F.name).trim()) return toast('제출자 성명을 입력하세요.', true);
+    if (!F.files.length) return toast('파일을 첨부하세요.', true);
+    var max = (Number(cfg.MAX_UPLOAD_MB) || 40) * 1048576;
+    var total = F.files.reduce(function (m, f) { return m + f.size; }, 0);
+    if (total > max) return toast('한 번에 ' + cfg.MAX_UPLOAD_MB + 'MB까지 올릴 수 있습니다. 나누어 제출해 주세요.', true);
+    var btn = $('#sBtn'); btn.disabled = true; btn.textContent = '업로드 중…';
+    Promise.all(F.files.map(function (f) {
+      return readB64(f).then(function (b) { return { name: f.name, mimeType: f.type, data: b }; });
+    })).then(function (files) {
+      return run('submit', { deptId: F.deptId, itemId: F.itemId, pointIds: F.pointIds, name: F.name, memo: F.memo, files: files });
+    }).then(function (res) {
+      toast('제출되었습니다. (' + res.saved.length + '개 파일, v' + res.saved[0].version + ')');
+      F.files = []; F.memo = '';
+      return reload();
+    }).catch(function (e) { toast(e, true); btn.disabled = false; btn.textContent = '제출하기'; });
+  }
+
+  /* ═════════════════════ 제출현황 ═════════════════════ */
+  PAGES.status = function () {
+    var d = S.data, isAdmin = d.user.isAdmin;
+    var depts = activeDepts().filter(function (dp) { return deptItems(dp.id).length; });
+    var seg = '<div class="seg"><button data-act="statusView" data-v="matrix" class="' + (S.statusView === 'matrix' ? 'on' : '') + '">항목×부서 매트릭스</button><button data-act="statusView" data-v="list" class="' + (S.statusView === 'list' ? 'on' : '') + '">제출 목록' + (isAdmin ? '·검토' : '') + '</button></div>';
+    var html = '<div class="page-head"><div><h2>제출 현황</h2><p>' + (isAdmin ? '제출 파일을 확인하고 검토 상태(검토중·보완요청·반영완료)를 지정할 수 있습니다.' : '전체 항목의 부서별 제출 상태입니다.') + '</p></div>' + seg + '</div>';
+    if (S.statusView === 'matrix') {
+      html += '<div class="card" style="padding:10px 12px"><div class="legend"><span><span class="dot 미제출"></span> 미제출</span><span><span class="dot 제출완료"></span> 제출완료</span><span><span class="dot 검토중"></span> 검토중</span><span><span class="dot 보완요청"></span> 보완요청</span><span><span class="dot 반영완료"></span> 반영완료</span><span><span class="dot ref"></span> 제안 배정(미확정)</span><span>· 칸의 글자: 주=주관 협=협조 자=자료제공</span></div></div>' +
+        '<div class="table-wrap matrix" style="margin-top:10px;max-height:72vh"><table><thead><tr><th>작성항목</th>' + depts.map(function (dp) { return '<th title="' + esc(dp.name) + '">' + esc(dp.short || dp.name) + '</th>'; }).join('') + '<th>종합</th></tr></thead><tbody>' +
+        d.items.filter(function (i) { return i.kind !== '해당없음'; }).map(function (it) {
+          var ds = {}; itemDepts(it.id).forEach(function (x) { ds[x.deptId] = x; });
+          return '<tr><td><a href="#items/' + esc(it.id) + '"><b>' + esc(it.id) + '</b></a> ' + esc(it.title) + '</td>' + depts.map(function (dp) {
+            var x = ds[dp.id];
+            if (!x) return '<td></td>';
+            var st = pairStatus(it.id, dp.id);
+            var s = latestSub(it.id, dp.id);
+            var dot = x.proposed && st === '미제출' ? 'ref' : st;
+            var inner = '<span class="dot ' + esc(dot) + '"></span><div class="small muted">' + esc(x.role.charAt(0)) + '</div>';
+            return '<td title="' + esc(dp.name + ' · ' + x.roles.join('·') + ' · ' + st) + '">' + (s ? '<a href="' + esc(s.url) + '" target="_blank">' + inner + '</a>' : inner) + '</td>';
+          }).join('') + '<td class="nowrap">' + stBadge(itemStatus(it)) + '</td></tr>';
+        }).join('') + '</tbody></table></div>';
+    } else {
+      var sf = S.subsFilter;
+      var list = d.subs.slice().sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); })
+        .filter(function (s) { return (!sf.dept || s.deptId === sf.dept) && (!sf.st || s.status === sf.st); });
+      html += '<div class="toolbar"><select id="sfDept">' + deptOptions(sf.dept, true) + '</select><select id="sfSt"><option value="">전체 상태</option>' +
+        STATUSES.concat(['취소']).map(function (s) { return '<option' + (s === sf.st ? ' selected' : '') + '>' + s + '</option>'; }).join('') + '</select><span class="muted small">' + list.length + '건</span></div>' +
+        '<div class="table-wrap"><table><thead><tr><th>제출일시</th><th>부서</th><th>항목</th><th>파일</th><th>제출자</th><th>메모</th><th>상태·검토</th></tr></thead><tbody>' +
+        (list.length ? list.map(function (s) {
+          var it = IX.item[s.itemId] || {};
+          var pts = String(s.pointIds || '').split(',').filter(String).map(function (pid) { var p = (IX.points[s.itemId] || []).filter(function (x) { return x.id === pid; })[0]; return p ? p.no : ''; }).join(', ');
+          return '<tr><td class="small nowrap">' + esc(String(s.at).slice(0, 16)) + '</td><td class="nowrap">' + esc(deptShort(s.deptId)) + '</td><td><b>' + esc(s.itemId) + '</b> ' + esc(it.title || '') + (pts ? '<div class="small muted">요소: ' + esc(pts) + '</div>' : '') + '</td>' +
+            '<td class="small"><a href="' + esc(s.url) + '" target="_blank">' + esc(s.fileName) + '</a></td><td class="small nowrap">' + esc(s.name) + '<div class="muted">' + esc(s.email) + '</div></td><td class="small">' + esc(s.memo) + '</td>' +
+            '<td class="nowrap">' + stBadge(s.status) + (s.review ? '<div class="small muted" style="white-space:normal;max-width:220px">' + esc(s.review) + '</div>' : '') +
+            (isAdmin && s.status !== '취소' ? '<div><button class="btn sm" data-act="review" data-id="' + esc(s.id) + '">검토</button></div>' : '') + '</td></tr>';
+        }).join('') : '<tr><td colspan="7" class="empty">제출 내역이 없습니다.</td></tr>') + '</tbody></table></div>';
+    }
+    return html;
+  };
+  PAGES.status.mount = function () {
+    if ($('#sfDept')) {
+      $('#sfDept').onchange = function (e) { S.subsFilter.dept = e.target.value; rerender(); };
+      $('#sfSt').onchange = function (e) { S.subsFilter.st = e.target.value; rerender(); };
+    }
+  };
+
+  /* ═════════════════════ 참여교수·학과 ═════════════════════ */
+  PAGES.people = function () {
+    var d = S.data, isAdmin = d.user.isAdmin;
+    var profs = d.profs.filter(function (p) { return p.status !== '제외'; }).sort(function (a, b) { return Number(a.no) - Number(b.no); });
+    var q = S.peopleQ.trim().toLowerCase();
+    var shown = profs.filter(function (p) { return !q || (p.name + ' ' + p.college + ' ' + p.dept + ' ' + p.field).toLowerCase().indexOf(q) >= 0; });
+    var colleges = {}, deps = {};
+    profs.forEach(function (p) {
+      (colleges[p.college] = colleges[p.college] || []).push(p);
+      var k = p.college + '|' + p.dept;
+      (deps[k] = deps[k] || { college: p.college, dept: p.dept, field: '', profs: [] }).profs.push(p);
+      if (p.field) deps[k].field = p.field;
+    });
+    var depList = Object.keys(deps).map(function (k) { return deps[k]; }).sort(function (a, b) { return a.college.localeCompare(b.college) || a.dept.localeCompare(b.dept); });
+    var cards = Object.keys(colleges).sort(function (a, b) { return colleges[b].length - colleges[a].length; }).map(function (c) {
+      var ds = {}; colleges[c].forEach(function (p) { (ds[p.dept] = ds[p.dept] || []).push(p.name); });
+      return '<div class="college"><h4><span>' + esc(c) + '</span><span class="badge">' + colleges[c].length + '명</span></h4><ul>' +
+        Object.keys(ds).map(function (dn) { return '<li><span>' + esc(dn) + '</span><span class="muted">' + esc(ds[dn].join(', ')) + '</span></li>'; }).join('') + '</ul></div>';
+    }).join('');
+    var asOf = (profs[0] && profs[0].note) || '';
+    return '<div class="page-head"><div><h2>참여교수 · 참여학과</h2><p>IC-PBL교수학습센터 참여 교수자 리스트' + (asOf ? ' (' + esc(asOf) + ')' : '') + ' · 사업계획서 Ⅱ-1 참여학과 현황, Ⅱ-3 교원 확보 현황의 기준 명단입니다.</p></div>' +
+      (isAdmin ? '<button class="btn primary" data-act="editProf">+ 참여교수 추가</button>' : '') + '</div>' +
+      '<div class="grid g3"><div class="card stat"><div class="label">참여 교수자</div><div class="value">' + profs.length + '<small>명</small></div></div>' +
+      '<div class="card stat"><div class="label">참여 학과·학부</div><div class="value">' + depList.length + '<small>개</small></div></div>' +
+      '<div class="card stat"><div class="label">참여 단과대학</div><div class="value">' + Object.keys(colleges).length + '<small>개</small></div></div></div>' +
+      '<div class="card"><h3>단과대학별 분포</h3><div class="grid g3">' + cards + '</div></div>' +
+      '<div class="card"><h3>참여학과 목록 <span class="small muted">(Ⅱ-1 참여학과 일반현황 표 작성 기준)</span></h3><div class="table-wrap"><table><thead><tr><th>연번</th><th>단과대학</th><th>참여학과(학부)</th><th>전공계열</th><th class="num">참여교수</th><th>교수명</th></tr></thead><tbody>' +
+      depList.map(function (x, i) { return '<tr><td>' + (i + 1) + '</td><td>' + esc(x.college) + '</td><td><b>' + esc(x.dept) + '</b></td><td>' + (x.field ? esc(x.field) : '<span class="muted small">확인 필요</span>') + '</td><td class="num">' + x.profs.length + '</td><td>' + esc(x.profs.map(function (p) { return p.name; }).join(', ')) + '</td></tr>'; }).join('') +
+      '</tbody></table></div></div>' +
+      '<div class="card"><h3>참여 교수자 명단</h3><div class="toolbar"><input class="grow" type="text" id="pq" placeholder="성명·단과대학·학과 검색" value="' + esc(S.peopleQ) + '"><span class="small muted">' + shown.length + '명</span></div>' +
+      '<div class="table-wrap"><table><thead><tr><th>연번</th><th>성명</th><th>단과대학</th><th>학과·학부</th><th>전공계열</th><th>참여역할</th><th>이메일</th><th>비고</th>' + (isAdmin ? '<th></th>' : '') + '</tr></thead><tbody>' +
+      shown.map(function (p) {
+        return '<tr><td>' + esc(p.no) + '</td><td><b>' + esc(p.name) + '</b></td><td>' + esc(p.college) + '</td><td>' + esc(p.dept) + '</td><td>' + esc(p.field) + '</td><td class="small">' + esc(p.role) + '</td><td class="small">' + esc(p.email) + '</td><td class="small muted">' + esc(p.status !== '참여' ? p.status + ' ' : '') + esc(p.note) + '</td>' +
+          (isAdmin ? '<td><button class="btn sm" data-act="editProf" data-id="' + esc(p.id) + '">수정</button></td>' : '') + '</tr>';
+      }).join('') + '</tbody></table></div></div>';
+  };
+  PAGES.people.mount = function () {
+    var deb;
+    $('#pq').addEventListener('input', function (e) { clearTimeout(deb); var v = e.target.value; deb = setTimeout(function () { S.peopleQ = v; rerender(); var el = $('#pq'); el.focus(); el.setSelectionRange(v.length, v.length); }, 200); });
+  };
+  function editProf(id) {
+    var p = S.data.profs.filter(function (x) { return x.id === id; })[0] || { role: '참여교수(지도교수)', status: '참여' };
+    openModal(id ? '참여교수 수정' : '참여교수 추가',
+      field('성명', 'name', p.name, true) + field('단과대학', 'college', p.college, true) + field('학과·학부', 'dept', p.dept, true) +
+      '<label class="f">전공계열</label><select name="field">' + ['', '인문', '사회', '교육', '공학', '자연', '의약', '예체능', '융합'].map(function (v) { return '<option' + (v === p.field ? ' selected' : '') + '>' + v + '</option>'; }).join('') + '</select>' +
+      field('참여역할', 'role', p.role) + field('이메일', 'email', p.email) +
+      '<label class="f">상태</label><select name="status">' + ['참여', '검토중', '제외'].map(function (v) { return '<option' + (v === p.status ? ' selected' : '') + '>' + v + '</option>'; }).join('') + '</select>' +
+      field('비고', 'note', p.note) + foot('saveProf'),
+      function (root) { root.dataset.id = id || ''; });
+  }
+
+  /* ═════════════════════ TF 명단 ═════════════════════ */
+  PAGES.tf = function () {
+    var d = S.data, u = d.user;
+    var html = '<div class="page-head"><div><h2>TF 명단</h2><p>부서별 TF 참여자입니다. 각 부서는 판단에 따라 TF를 추가·변경할 수 있습니다(해당 부서 TF 또는 관리자). TF 참여자 변경 기한: 12.18.(금)</p></div>' +
+      '<button class="btn primary" data-act="editTf">+ TF 추가</button></div>';
+    var total = d.tf.filter(function (t) { return t.status !== '비활성'; });
+    var undecided = total.filter(function (t) { return t.name === '미정'; }).length;
+    html += '<div class="grid g3"><div class="card stat"><div class="label">TF 인원</div><div class="value">' + total.length + '<small>명</small></div></div>' +
+      '<div class="card stat"><div class="label">참여 부서</div><div class="value">' + activeDepts().filter(function (dp) { return total.some(function (t) { return t.deptId === dp.id; }); }).length + '<small>개</small></div></div>' +
+      '<div class="card stat ' + (undecided ? 'urgent' : '') + '"><div class="label">담당자 미정</div><div class="value">' + undecided + '<small>명</small></div><div class="sub">부서별 실무 담당자 지정 필요</div></div></div>';
+    html += '<div class="table-wrap" style="margin-top:14px"><table><thead><tr><th>부서</th><th>성명</th><th>직책(직위)</th><th>TF역할</th><th>담당업무</th><th>이메일</th><th>연락처</th><th></th></tr></thead><tbody>';
+    activeDepts().forEach(function (dp) {
+      var list = d.tf.filter(function (t) { return t.deptId === dp.id; });
+      var roleOrder = { '위원장': 0, '부위원장': 1, '위원': 2, '실무': 3 };
+      list.sort(function (a, b) { return (roleOrder[a.role] == null ? 9 : roleOrder[a.role]) - (roleOrder[b.role] == null ? 9 : roleOrder[b.role]); });
+      var mine = u.isAdmin || (u.deptIds || []).indexOf(dp.id) >= 0;
+      if (!list.length) {
+        html += '<tr><td><b>' + esc(dp.name) + '</b></td><td colspan="6" class="muted small">등록된 TF 없음</td><td><button class="btn sm" data-act="editTf" data-dept="' + esc(dp.id) + '">+ 추가</button></td></tr>';
+        return;
+      }
+      list.forEach(function (t, i) {
+        html += '<tr' + (t.status === '비활성' ? ' style="opacity:.45"' : '') + '>' + (i === 0 ? '<td rowspan="' + list.length + '"><b>' + esc(dp.name) + '</b><div><button class="btn sm" style="margin-top:6px" data-act="editTf" data-dept="' + esc(dp.id) + '">+ 추가</button></div></td>' : '') +
+          '<td>' + (t.name === '미정' ? '<span class="badge orange">미정</span>' : '<b>' + esc(t.name) + '</b>') + (t.status === '비활성' ? ' <span class="badge gray">비활성</span>' : '') + '</td><td>' + esc(t.position) + '</td><td>' + esc(t.role) + '</td><td class="small">' + esc(t.duty) + '</td><td class="small">' + esc(t.email) + '</td><td class="small nowrap">' + esc(t.phone) + '</td>' +
+          '<td>' + (mine || !t.email ? '<button class="btn sm" data-act="editTf" data-id="' + esc(t.id) + '">수정</button>' : '') + '</td></tr>';
+      });
+    });
+    return html + '</tbody></table></div>';
+  };
+  function editTf(id, deptId) {
+    var t = S.data.tf.filter(function (x) { return x.id === id; })[0] || { deptId: deptId || myDept(), role: '실무', status: '활성' };
+    openModal(id ? 'TF 정보 수정' : 'TF 추가',
+      '<label class="f">부서 <span class="req">*</span></label><select name="deptId">' + deptOptions(t.deptId) + '</select>' +
+      field('성명', 'name', t.name === '미정' ? '' : t.name, true) + field('직책(직위)', 'position', t.position) +
+      '<label class="f">TF역할</label><select name="role">' + ['위원장', '부위원장', '위원', '실무', '실무(추가)', '자문'].map(function (v) { return '<option' + (v === t.role ? ' selected' : '') + '>' + v + '</option>'; }).join('') + '</select>' +
+      field('이메일 (학교 계정)', 'email', t.email, false, 'email') + '<div class="help">이메일을 등록하면 해당 계정으로 부서 제출·TF 관리 권한이 연결됩니다.</div>' +
+      field('연락처', 'phone', t.phone) + field('담당업무', 'duty', t.duty) +
+      '<label class="f">상태</label><select name="status">' + ['활성', '비활성'].map(function (v) { return '<option' + (v === t.status ? ' selected' : '') + '>' + v + '</option>'; }).join('') + '</select>' +
+      field('비고', 'note', t.note) + foot('saveTf'),
+      function (root) { root.dataset.id = id || ''; });
+  }
+
+  /* ═════════════════════ 자료실 ═════════════════════ */
+  PAGES.library = function () {
+    var d = S.data, isAdmin = d.user.isAdmin;
+    var cats = {};
+    d.resources.slice().sort(function (a, b) { return Number(a.order) - Number(b.order); }).forEach(function (r) { (cats[r.category] = cats[r.category] || []).push(r); });
+    var html = '<div class="page-head"><div><h2>자료실</h2><p>공고문, 사업계획서 양식, 사업설명회·작성 가이드라인, 회의자료를 한곳에서 확인합니다.</p></div>' +
+      (isAdmin ? '<button class="btn primary" data-act="editRes">+ 자료 등록</button>' : '') + '</div>';
+    html += '<div class="grid g2" style="align-items:start">' + Object.keys(cats).map(function (c) {
+      return '<div class="card"><h3>' + esc(c) + ' <span class="badge gray">' + cats[c].length + '</span></h3>' + cats[c].map(function (r) {
+        return '<div style="padding:10px 0;border-top:1px solid #eef1f5;display:flex;justify-content:space-between;gap:10px"><div><b>' +
+          (r.url ? '<a href="' + esc(r.url) + '" target="_blank">' + esc(r.title) + '</a>' : esc(r.title)) + '</b>' +
+          (r.desc ? '<div class="small muted">' + esc(r.desc) + '</div>' : '') + (!r.url ? '<div class="small" style="color:var(--orange-600)">파일 등록 예정</div>' : '') + '</div>' +
+          '<div class="nowrap">' + (r.url ? '<a class="btn sm" href="' + esc(r.url) + '" target="_blank">열기</a> ' : '') +
+          (isAdmin ? '<button class="btn sm" data-act="editRes" data-id="' + esc(r.id) + '">수정</button>' : '') + '</div></div>';
+      }).join('') + '</div>';
+    }).join('') + '</div>';
+    html += '<div class="card"><h3>작성 기준 요약</h3><dl class="kv">' +
+      '<dt>신청서 규격</dt><dd>본문 12pt · 장평 100 · 줄간격 140~160 · 개조식 · 여백 위15/아래15/좌20/우20/머리말10/꼬리말10</dd>' +
+      '<dt>분량</dt><dd>본문 200쪽 이내(표지·목차·사업개요·증빙 제외), 증빙 300쪽 이내</dd>' +
+      '<dt>부서 제출 방식</dt><dd>작성양식 내 서식 유지, 표·도표(도식) 디자인 없이 제출 → 교육혁신처에서 일괄 편집</dd>' +
+      '<dt>부서 공통 기준</dt><dd>현황자료는 기준일·집계범위·단위·담당부서·출처 명기 / 제도검토는 현행근거·개선사항·시행시기 / 증빙은 확인 가능한 원본 또는 발췌</dd>' +
+      '<dt>예산 기준</dt><dd>교과운영 5억 · 프로젝트 활동비 2.5억(50팀×500만) · 멘토링 1억(50팀×200만) · 문제발굴·검증 0.5억, 항목 간 전용 불가</dd></dl></div>';
+    return html;
+  };
+  function editRes(id) {
+    var r = S.data.resources.filter(function (x) { return x.id === id; })[0] || { category: '양식' };
+    var cats = ['공고·안내', '양식', '가이드라인', '회의자료', '기타'];
+    if (r.category && cats.indexOf(r.category) < 0) cats.push(r.category);
+    openModal(id ? '자료 수정' : '자료 등록',
+      '<label class="f">구분</label><select name="category">' + cats.map(function (v) { return '<option' + (v === r.category ? ' selected' : '') + '>' + v + '</option>'; }).join('') + '</select>' +
+      field('제목', 'title', r.title, true) + '<label class="f">설명</label><textarea name="desc">' + esc(r.desc || '') + '</textarea>' +
+      field('URL (구글 드라이브 공유 링크 등)', 'url', r.url, false, 'url') +
+      '<label class="f">또는 파일 업로드 (자료실 폴더에 저장)</label><input type="file" name="file">' +
+      '<div class="modal-foot">' + (id ? '<button class="btn danger" data-act="delRes">삭제</button>' : '') + '<button class="btn" data-close>취소</button><button class="btn primary" data-act="saveRes">저장</button></div>',
+      function (root) { root.dataset.id = id || ''; });
+  }
+
+  /* ═════════════════════ 관리 ═════════════════════ */
+  PAGES.admin = function () {
+    var d = S.data, cfg = d.config;
+    if (!d.user.isAdmin) return '<div class="card empty">관리자만 접근할 수 있습니다.</div>';
+    var proposed = d.assigns.filter(function (a) { return a.state === '제안'; });
+    return '<div class="page-head"><div><h2>관리</h2><p>집필 주관(IC-PBL교수학습센터)·행정 주관(교육전략기획팀) 관리자 화면입니다.</p></div></div>' +
+      '<div class="grid g2" style="align-items:start"><div class="card"><h3>바로가기</h3><dl class="kv">' +
+      '<dt>DB 스프레드시트</dt><dd><a href="' + esc(cfg.spreadsheetUrl) + '" target="_blank">열기</a> <span class="small muted">— 설정·일정·배정 등 직접 수정 가능</span></dd>' +
+      '<dt>드라이브 루트</dt><dd><a href="' + esc(cfg.rootFolderUrl) + '" target="_blank">열기</a></dd>' +
+      '<dt>부서별 제출</dt><dd><a href="' + esc(cfg.submitFolderUrl) + '" target="_blank">열기</a></dd>' +
+      '<dt>관리자</dt><dd class="small">' + esc(cfg.ADMIN_EMAILS) + '</dd>' +
+      '<dt>제출 정책</dt><dd class="small">' + (cfg.SUBMIT_POLICY === 'tf' ? 'TF명단 등록 계정만 제출' : esc(cfg.ALLOWED_DOMAIN || '') + ' 계정 누구나 제출(부서 선택)') + '</dd></dl>' +
+      '<p class="help">관리자 추가·마감일·공지 문구는 스프레드시트 <b>설정</b> 시트에서 바꾼 뒤 이 페이지를 새로고침하세요.</p></div>' +
+      '<div class="card"><h3>부서 관리 <button class="btn sm" data-act="editDept">+ 부서 추가</button></h3><div class="table-wrap"><table><thead><tr><th>부서명</th><th>약칭</th><th>구분</th><th class="num">배정</th><th></th></tr></thead><tbody>' +
+      d.depts.map(function (dp) { return '<tr' + (dp.active === 'N' ? ' style="opacity:.5"' : '') + '><td>' + esc(dp.name) + '</td><td>' + esc(dp.short) + '</td><td class="small">' + esc(dp.type) + '</td><td class="num">' + deptItems(dp.id).length + '</td><td><button class="btn sm" data-act="editDept" data-id="' + esc(dp.id) + '">수정</button></td></tr>'; }).join('') +
+      '</tbody></table></div></div></div>' +
+      '<div class="card"><h3>작성방법 검토로 추가된 제안 배정 <span class="badge orange">' + proposed.length + '</span></h3>' +
+      '<p class="small muted">추진 개요의 목차별 부서 외에, 양식의 작성방법을 읽어보면 다른 부서 자료가 필요한 부분입니다. 해당 부서와 협의 후 확정(✔) 또는 삭제(✕)하세요.</p>' +
+      '<div class="table-wrap"><table><thead><tr><th>항목</th><th>작성요소</th><th>부서</th><th>역할</th><th></th></tr></thead><tbody>' +
+      (proposed.length ? proposed.map(function (a) {
+        var p = (IX.points[a.itemId] || []).filter(function (x) { return x.id === a.pointId; })[0];
+        return '<tr><td class="nowrap"><a href="#items/' + esc(a.itemId) + '"><b>' + esc(a.itemId) + '</b></a></td><td class="small">' + (p ? '<b>' + esc(p.no) + '</b> ' + esc(p.text) : '(항목 전체)') + '</td><td class="nowrap">' + esc(deptName(a.deptId)) + '</td><td>' + esc(a.role) + '</td>' +
+          '<td class="nowrap"><button class="btn sm" data-act="confirmAssign" data-id="' + esc(a.id) + '">✔ 확정</button> <button class="btn sm danger" data-act="delAssign" data-id="' + esc(a.id) + '">✕</button></td></tr>';
+      }).join('') : '<tr><td colspan="5" class="empty">남은 제안 배정이 없습니다.</td></tr>') + '</tbody></table></div></div>';
+  };
+  function editDept(id) {
+    var dp = IX.dept[id] || { type: '작성', active: 'Y' };
+    openModal(id ? '부서 수정' : '부서 추가',
+      field('부서명', 'name', dp.name, true) + field('약칭', 'short', dp.short) +
+      '<label class="f">구분</label><select name="type">' + ['집필 주관', '행정 주관', '작성', '협조'].map(function (v) { return '<option' + (v === dp.type ? ' selected' : '') + '>' + v + '</option>'; }).join('') + '</select>' +
+      '<label class="f">활성</label><select name="active"><option value="Y"' + (dp.active !== 'N' ? ' selected' : '') + '>사용</option><option value="N"' + (dp.active === 'N' ? ' selected' : '') + '>사용 안 함</option></select>' +
+      field('비고', 'note', dp.note) + foot('saveDept'),
+      function (root) { root.dataset.id = id || ''; });
+  }
+  function addAssign(itemId, pointId) {
+    var it = IX.item[itemId];
+    var p = (IX.points[itemId] || []).filter(function (x) { return x.id === pointId; })[0];
+    openModal('담당부서 추가',
+      '<p class="small"><b>' + esc(itemId) + ' ' + esc(it.title) + '</b>' + (p ? '<br>작성요소 ' + esc(p.no) + ' — ' + esc(p.text) : ' (항목 전체)') + '</p>' +
+      '<label class="f">부서</label><select name="deptId">' + deptOptions('') + '</select>' +
+      '<label class="f">역할</label><select name="role"><option>주관</option><option selected>협조</option><option>자료제공</option></select>' +
+      '<label class="f">상태</label><select name="state"><option>확정</option><option>제안</option></select>' +
+      field('비고(근거·요청 자료)', 'note', '') + foot('saveAssign'),
+      function (root) { root.dataset.item = itemId; root.dataset.point = pointId || ''; });
+  }
+  function editItem(id) {
+    var it = IX.item[id];
+    openModal('항목 정보 수정 — ' + id,
+      field('항목명', 'title', it.title, true) + field('배정쪽수', 'pages', it.pages) +
+      '<label class="f">분류</label><select name="kind">' + ['본문', '서두', '첨부', '해당없음'].map(function (v) { return '<option' + (v === it.kind ? ' selected' : '') + '>' + v + '</option>'; }).join('') + '</select>' +
+      field('마감일', 'due', String(it.due || '').slice(0, 10), false, 'date') + '<label class="f">비고</label><textarea name="note">' + esc(it.note || '') + '</textarea>' + foot('saveItem'),
+      function (root) { root.dataset.id = id; });
+  }
+  function reviewSub(id) {
+    var s = S.data.subs.filter(function (x) { return x.id === id; })[0];
+    openModal('제출 검토',
+      '<dl class="kv"><dt>부서</dt><dd>' + esc(deptName(s.deptId)) + '</dd><dt>항목</dt><dd>' + esc(s.itemId) + ' ' + esc((IX.item[s.itemId] || {}).title || '') + '</dd><dt>파일</dt><dd><a href="' + esc(s.url) + '" target="_blank">' + esc(s.fileName) + '</a></dd><dt>메모</dt><dd>' + esc(s.memo || '-') + '</dd></dl>' +
+      '<label class="f">상태</label><select name="status">' + STATUSES.map(function (v) { return '<option' + (v === s.status ? ' selected' : '') + '>' + v + '</option>'; }).join('') + '</select>' +
+      '<label class="f">검토의견 (제출 부서에 표시)</label><textarea name="review">' + esc(s.review || '') + '</textarea>' + foot('saveReview'),
+      function (root) { root.dataset.id = id; });
+  }
+
+  /* ═════════════════════ 폼 헬퍼 ═════════════════════ */
+  function field(label, name, value, req, type) {
+    return '<label class="f">' + esc(label) + (req ? ' <span class="req">*</span>' : '') + '</label><input type="' + (type || 'text') + '" name="' + name + '" value="' + esc(value || '') + '">';
+  }
+  function foot(act) { return '<div class="modal-foot"><button class="btn" data-close>취소</button><button class="btn primary" data-act="' + act + '">저장</button></div>'; }
+  function formVals(root) {
+    var o = {};
+    $all('input[name],select[name],textarea[name]', root).forEach(function (el) { if (el.type !== 'file') o[el.name] = el.value; });
+    return o;
+  }
+  function save(action, payload, msg, btn) {
+    if (btn) { btn.disabled = true; btn.textContent = '저장 중…'; }
+    return run(action, payload).then(function () { closeModal(); toast(msg || '저장되었습니다.'); return reload(); })
+      .catch(function (e) { toast(e, true); if (btn) { btn.disabled = false; btn.textContent = '저장'; } });
+  }
+
+  /* ═════════════════════ 이벤트 위임 ═════════════════════ */
+  document.addEventListener('click', function (e) {
+    if (e.target.closest('[data-close]') || e.target.id === 'modal') { closeModal(); return; }
+    var el = e.target.closest('[data-act]');
+    if (!el) return;
+    var act = el.dataset.act, root = $('#modalBody');
+    switch (act) {
+      case 'toggleItem':
+        var card = el.closest('.item'); card.classList.toggle('open'); S.open[el.dataset.id] = card.classList.contains('open'); break;
+      case 'expandAll': $all('.item').forEach(function (c) { c.classList.add('open'); S.open[c.id.slice(5)] = true; }); break;
+      case 'collapseAll': $all('.item').forEach(function (c) { c.classList.remove('open'); }); S.open = {}; break;
+      case 'goSubmit':
+        e.preventDefault(); e.stopPropagation();
+        ensureForm(); S.form.deptId = el.dataset.dept || S.form.deptId; S.form.itemId = el.dataset.item; S.form.pointIds = [];
+        location.hash = '#submit'; break;
+      case 'rmFile': S.form.files.splice(Number(el.dataset.i), 1); rerender(); break;
+      case 'resetForm': S.form = null; rerender(); break;
+      case 'doSubmit': doSubmit(); break;
+      case 'withdraw':
+        if (confirm('이 제출을 취소할까요? 드라이브 파일은 휴지통으로 이동합니다.')) run('withdrawSubmission', { id: el.dataset.id }).then(function () { toast('취소되었습니다.'); reload(); }).catch(function (x) { toast(x, true); });
+        break;
+      case 'statusView': S.statusView = el.dataset.v; rerender(); break;
+      case 'review': reviewSub(el.dataset.id); break;
+      case 'saveReview': var rv = formVals(root); rv.id = root.dataset.id; save('reviewSubmission', rv, '검토 상태가 반영되었습니다.', el); break;
+      case 'editProf': editProf(el.dataset.id); break;
+      case 'saveProf': var pv = formVals(root); pv.id = root.dataset.id; save('saveProf', pv, null, el); break;
+      case 'editTf': editTf(el.dataset.id, el.dataset.dept); break;
+      case 'saveTf': var tv = formVals(root); tv.id = root.dataset.id; save('saveTf', tv, 'TF 명단이 저장되었습니다.', el); break;
+      case 'editRes': editRes(el.dataset.id); break;
+      case 'delRes': if (confirm('삭제할까요?')) save('deleteResource', { id: root.dataset.id }, '삭제되었습니다.', el); break;
+      case 'saveRes':
+        var resv = formVals(root); resv.id = root.dataset.id;
+        var fi = $('input[type=file]', root);
+        var go = function () { save('saveResource', resv, null, el); };
+        if (fi && fi.files[0]) { readB64(fi.files[0]).then(function (b) { resv.file = { name: fi.files[0].name, mimeType: fi.files[0].type, data: b }; go(); }); } else go();
+        break;
+      case 'editDept': editDept(el.dataset.id); break;
+      case 'saveDept': var dv = formVals(root); dv.id = root.dataset.id; save('saveDept', dv, null, el); break;
+      case 'addAssign': e.stopPropagation(); addAssign(el.dataset.item, el.dataset.point); break;
+      case 'saveAssign': var av = formVals(root); av.itemId = root.dataset.item; av.pointId = root.dataset.point; save('saveAssign', av, '배정이 추가되었습니다.', el); break;
+      case 'confirmAssign':
+        e.stopPropagation();
+        var a = S.data.assigns.filter(function (x) { return x.id === el.dataset.id; })[0];
+        save('saveAssign', { id: a.id, itemId: a.itemId, pointId: a.pointId, deptId: a.deptId, role: a.role, basis: a.basis, state: '확정', note: a.note }, '확정되었습니다.');
+        break;
+      case 'delAssign':
+        e.stopPropagation();
+        if (confirm('이 배정을 삭제할까요?')) save('deleteAssign', { id: el.dataset.id }, '삭제되었습니다.');
+        break;
+      case 'editItem': editItem(el.dataset.id); break;
+      case 'saveItem': var iv = formVals(root); iv.id = root.dataset.id; save('saveItem', iv, null, el); break;
+    }
+  });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeModal(); });
+
+  /* ═════════════════════ 시작 ═════════════════════ */
+  function reload() {
+    return run('bootstrap').then(function (data) {
+      S.data = data; index();
+      document.body.classList.toggle('is-admin', !!data.user.isAdmin);
+      if (data.config.PORTAL_TITLE) $('#portalTitle').textContent = data.config.PORTAL_TITLE;
+      var u = data.user;
+      $('#userbox').innerHTML = esc(u.email || '로그인 정보 없음') + (u.isAdmin ? '<span class="badge gold">관리자</span>' : '') +
+        (u.deptIds && u.deptIds.length ? '<span class="badge">' + esc(u.deptIds.map(deptShort).join('·')) + '</span>' : '');
+      if (S.form && !S.form.deptId) S.form.deptId = myDept();
+      rerender();
+    });
+  }
+  window.addEventListener('hashchange', route);
+  reload().then(route).catch(function (e) {
+    $('#app').innerHTML = '<div class="card empty"><b>포털을 불러오지 못했습니다.</b><br>' + esc(e) + '</div>';
+  });
+})();
+</script>

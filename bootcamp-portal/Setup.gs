@@ -1,0 +1,173 @@
+/**
+ * 최초 1회: Apps Script 편집기에서 setup 함수를 선택하고 [실행]
+ *  1) 구글 드라이브에 포털 루트 폴더와 하위 폴더 생성
+ *     (스크립트 속성 ROOT_FOLDER_ID 를 미리 넣어두면 그 폴더(공유 드라이브 가능)를 루트로 사용)
+ *  2) 데이터베이스 스프레드시트 생성 후 루트 폴더로 이동
+ *  3) 추진 개요·TF 회의자료·사업계획서 양식에서 정리한 초기 데이터 입력
+ *  4) 실행한 계정을 관리자(ADMIN_EMAILS)로 등록
+ * 이미 설정되어 있으면 빠진 시트·폴더만 보충하고 데이터는 건드리지 않습니다.
+ */
+function setup() {
+  var props = PropertiesService.getScriptProperties();
+  var me = Session.getEffectiveUser().getEmail();
+
+  // 1) 폴더
+  var root;
+  var rootId = props.getProperty('ROOT_FOLDER_ID');
+  if (rootId) {
+    root = DriveApp.getFolderById(rootId);
+  } else {
+    root = DriveApp.createFolder('2027 문제해결형 부트캠프 사업신청서 작성 포털');
+    props.setProperty('ROOT_FOLDER_ID', root.getId());
+  }
+  var resFolder = childFolder_(root, '01_자료실(공고·양식·가이드라인)');
+  var subFolder = childFolder_(root, '02_부서별 제출');
+  var mergeFolder = childFolder_(root, '03_취합·편집본');
+
+  // 2) 스프레드시트
+  var ssId = props.getProperty('SPREADSHEET_ID');
+  var spreadsheet;
+  var fresh = false;
+  if (ssId) {
+    spreadsheet = SpreadsheetApp.openById(ssId);
+  } else {
+    spreadsheet = SpreadsheetApp.create('부트캠프 신청서 작성 포털 DB');
+    props.setProperty('SPREADSHEET_ID', spreadsheet.getId());
+    DriveApp.getFileById(spreadsheet.getId()).moveTo(root);
+    fresh = true;
+  }
+  Db.setSpreadsheet(spreadsheet);
+  Object.keys(SCHEMA).forEach(function (t) {
+    if (!spreadsheet.getSheetByName(SCHEMA[t].sheet) || fresh) Db.ensureSheet(spreadsheet, t);
+  });
+  if (fresh) {
+    var def = spreadsheet.getSheetByName('Sheet1') || spreadsheet.getSheetByName('시트1');
+    if (def) spreadsheet.deleteSheet(def);
+  }
+
+  // 3) 설정
+  var cfg = {
+    PORTAL_TITLE: ['2027 첨단산업 인재양성 부트캠프(문제해결형) 사업신청서 작성 포털', '상단 제목'],
+    ADMIN_EMAILS: [me, '관리자(집필·행정 주관) 이메일, 쉼표로 구분'],
+    ALLOWED_DOMAIN: [String(me).split('@')[1] || '', '이 도메인 계정만 제출 가능 (비우면 제한 없음)'],
+    SUBMIT_POLICY: ['domain', 'domain = 도메인 계정 누구나 제출 / tf = TF명단에 이메일이 등록된 부서원과 관리자만 제출'],
+    DRAFT_DEADLINE: ['2026-12-23', 'TF 부서별 초안 제출 마감일'],
+    FINAL_DEADLINE: ['2027-01-11', '본신청 마감일'],
+    PAGE_LIMIT: ['200', '본문 쪽수 제한'],
+    MAX_UPLOAD_MB: ['40', '1회 업로드 최대 용량(MB). Apps Script 한도 50MB 이하로 유지'],
+    NOTICE: ['작성양식의 서식을 유지한 상태에서 작성하고, 표·도식 디자인 없이 제출해 주세요. (추후 일괄 편집)', '대시보드 공지'],
+    ROOT_FOLDER_ID: [root.getId(), '포털 루트 폴더'],
+    RESOURCE_FOLDER_ID: [resFolder.getId(), '자료실 업로드 폴더'],
+    SUBMIT_FOLDER_ID: [subFolder.getId(), '부서별 제출 상위 폴더 (하위에 부서명 폴더 자동 생성)'],
+    MERGE_FOLDER_ID: [mergeFolder.getId(), '취합·편집본 폴더']
+  };
+  var existing = {};
+  Db.all('config').forEach(function (r) { existing[r.key] = true; });
+  var cfgRows = [];
+  Object.keys(cfg).forEach(function (k) {
+    if (!existing[k]) cfgRows.push({ key: k, value: cfg[k][0], note: cfg[k][1] });
+  });
+  Db.insertMany('config', cfgRows);
+
+  // 4) 초기 데이터 (빈 시트에만)
+  if (!Db.all('depts').length) seedDepts_(subFolder);
+  if (!Db.all('tf').length) seedTf_(me);
+  if (!Db.all('items').length) seedItems_(me);
+  if (!Db.all('profs').length) seedProfs_();
+  if (!Db.all('resources').length) seedResources_(me);
+  if (!Db.all('schedule').length) {
+    Db.insertMany('schedule', SEED.SCHEDULE.map(function (s) {
+      return { start: s[0], end: s[1], title: s[2], type: s[3], note: s[4] };
+    }));
+  }
+
+  // 보기 좋게
+  var ptSheet = spreadsheet.getSheetByName(SCHEMA.points.sheet);
+  if (ptSheet) ptSheet.setColumnWidth(4, 520);
+  var itSheet = spreadsheet.getSheetByName(SCHEMA.items.sheet);
+  if (itSheet) itSheet.setColumnWidth(3, 360);
+
+  Logger.log('완료. 스프레드시트: ' + spreadsheet.getUrl());
+  Logger.log('드라이브 루트: ' + root.getUrl());
+  Logger.log('다음 단계: [배포] > [새 배포] > 웹 앱 (실행: 나, 액세스: 도메인 내 모든 사용자)');
+}
+
+function childFolder_(parent, name) {
+  var it = parent.getFoldersByName(name);
+  return it.hasNext() ? it.next() : parent.createFolder(name);
+}
+
+function seedDepts_(subFolder) {
+  Db.insertMany('depts', SEED.DEPTS.map(function (d, i) {
+    return { id: d[0], name: d[1], short: d[2], type: d[3], order: (i + 1) * 10, active: 'Y', folderId: '', note: d[4] };
+  }));
+}
+
+function seedTf_(me) {
+  var at = nowStr_();
+  Db.insertMany('tf', SEED.TF.map(function (t, i) {
+    return {
+      id: 'TF' + ('0' + (i + 1)).slice(-2), deptId: t[0], position: t[1], name: t[2], role: t[3],
+      email: '', phone: '', duty: t[4], status: '활성', createdBy: 'setup', createdAt: at,
+      note: t[2] === '미정' ? '부서 지정 필요 (변경 기한 12.18)' : ''
+    };
+  }));
+}
+
+var ROLE_CODE_ = { '주': '주관', '협': '협조', '자': '자료제공' };
+
+function parseAssign_(spec) {
+  if (!spec) return [];
+  return spec.split(',').map(function (tok) {
+    tok = tok.trim();
+    var flag = '';
+    var last = tok.slice(-1);
+    if (last === '+' || last === '*') { flag = last; tok = tok.slice(0, -1); }
+    var parts = tok.split(':');
+    return {
+      deptId: parts[0], role: ROLE_CODE_[parts[1]] || parts[1],
+      basis: flag === '+' ? '작성방법 검토(추가)' : flag === '*' ? 'TF 회의자료(12.17)' : '추진 개요(12.14)',
+      state: flag === '+' ? '제안' : '확정'
+    };
+  });
+}
+
+function seedItems_(me) {
+  var at = nowStr_();
+  var items = [], points = [], assigns = [];
+  var aSeq = 0;
+  SEED.ITEMS.forEach(function (it, i) {
+    var id = it[0];
+    items.push({ id: id, chapter: it[1], title: it[2], pages: it[3], kind: it[4], order: (i + 1) * 10, due: '2026-12-23', note: it[6] });
+    parseAssign_(it[5]).forEach(function (a) {
+      assigns.push({ id: 'A' + (++aSeq), itemId: id, pointId: '', deptId: a.deptId, role: a.role,
+        basis: a.basis, state: a.state, note: '', updatedBy: 'setup', updatedAt: at });
+    });
+    it[7].forEach(function (p, j) {
+      var pid = id + '#' + (j + 1);
+      points.push({ id: pid, itemId: id, no: p[0], text: p[1], order: j + 1 });
+      parseAssign_(p[2]).forEach(function (a) {
+        assigns.push({ id: 'A' + (++aSeq), itemId: id, pointId: pid, deptId: a.deptId, role: a.role,
+          basis: a.basis, state: a.state, note: '', updatedBy: 'setup', updatedAt: at });
+      });
+    });
+  });
+  Db.insertMany('items', items);
+  Db.insertMany('points', points);
+  Db.insertMany('assigns', assigns);
+}
+
+function seedProfs_() {
+  Db.insertMany('profs', SEED.PROFESSORS.map(function (p, i) {
+    return { id: 'P' + ('0' + (i + 1)).slice(-2), no: i + 1, name: p[0], college: p[1], dept: p[2],
+      field: '', role: '참여교수(지도교수)', email: '', status: '참여', note: '12.17 가안' };
+  }));
+}
+
+function seedResources_(me) {
+  var at = nowStr_();
+  Db.insertMany('resources', SEED.RESOURCES.map(function (r, i) {
+    return { id: 'R' + (i + 1), category: r[0], title: r[1], desc: r[2], url: '', fileId: '',
+      order: (i + 1) * 10, createdBy: 'setup', createdAt: at };
+  }));
+}

@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <base target="_top">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>부트캠프 사업신청서 작성 포털</title>
+  <?!= include('Styles'); ?>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#dashboard">
+      <span class="brand-mark">PBL</span>
+      <span class="brand-text">
+        <b id="portalTitle">2027 첨단산업 인재양성 부트캠프(문제해결형)</b>
+        <span>사업신청서 작성 포털 · 한양대학교 ERICA</span>
+      </span>
+    </a>
+    <div class="userbox" id="userbox"></div>
+  </header>
+
+  <nav class="tabs" id="tabs">
+    <a href="#dashboard" data-tab="dashboard">대시보드</a>
+    <a href="#items" data-tab="items">작성항목·배정</a>
+    <a href="#dept" data-tab="dept">부서별 작성</a>
+    <a href="#submit" data-tab="submit" class="tab-cta">초안 제출</a>
+    <a href="#status" data-tab="status">제출현황</a>
+    <a href="#people" data-tab="people">참여교수·학과</a>
+    <a href="#tf" data-tab="tf">TF 명단</a>
+    <a href="#library" data-tab="library">자료실</a>
+    <a href="#admin" data-tab="admin" class="admin-only">관리</a>
+  </nav>
+
+  <main id="app">
+    <div class="loading" id="loading"><div class="spinner"></div><p>포털 데이터를 불러오는 중입니다…</p></div>
+  </main>
+
+  <div class="modal-backdrop" id="modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true">
+      <div class="modal-head"><h3 id="modalTitle"></h3><button class="icon-btn" data-close aria-label="닫기">✕</button></div>
+      <div class="modal-body" id="modalBody"></div>
+    </div>
+  </div>
+  <div class="toast" id="toast" hidden></div>
+
+  <?!= include('App'); ?>
+</body>
+</html>

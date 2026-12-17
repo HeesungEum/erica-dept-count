@@ -27,6 +27,7 @@ var SCHEMA = {
   },
   points: {
     sheet: '작성요소',
+    textCols: ['no'], // '1-1' 같은 값이 날짜로 바뀌지 않도록 텍스트 서식
     cols: [['id', '요소ID'], ['itemId', '항목ID'], ['no', '번호'], ['text', '작성방법 내용'], ['order', '정렬']]
   },
   assigns: {
@@ -100,7 +101,9 @@ var Db = (function () {
     return v;
   }
 
-  function fromCell(v) {
+  function fromCell(v, asText) {
+    // 시트가 '1-1'을 날짜로 바꿔 둔 경우 원래 표기(월-일)로 복원
+    if (asText && v instanceof Date) return Utilities.formatDate(v, 'Asia/Seoul', 'M-d');
     if (v instanceof Date) return Utilities.formatDate(v, 'Asia/Seoul', 'yyyy-MM-dd HH:mm');
     return v;
   }
@@ -116,6 +119,8 @@ var Db = (function () {
     var values = sh.getDataRange().getValues();
     if (values.length < 2) return [];
     var hm = headerMap(sh, table).map;
+    var textCols = {};
+    (SCHEMA[table].textCols || []).forEach(function (k) { textCols[k] = true; });
     var out = [];
     for (var r = 1; r < values.length; r++) {
       var row = values[r];
@@ -123,7 +128,7 @@ var Db = (function () {
       var empty = true;
       SCHEMA[table].cols.forEach(function (c) {
         var idx = hm[c[0]];
-        var v = idx >= 0 ? fromCell(row[idx]) : '';
+        var v = idx >= 0 ? fromCell(row[idx], textCols[c[0]]) : '';
         if (v !== '' && v !== null) empty = false;
         obj[c[0]] = v;
       });
@@ -199,6 +204,9 @@ var Db = (function () {
     var headers = def.cols.map(function (c) { return c[1]; });
     sh.getRange(1, 1, 1, headers.length).setValues([headers]);
     sh.setFrozenRows(1);
+    (def.textCols || []).forEach(function (k) {
+      for (var i = 0; i < def.cols.length; i++) if (def.cols[i][0] === k) sh.getRange(1, i + 1, sh.getMaxRows(), 1).setNumberFormat('@');
+    });
     sh.getRange(1, 1, 1, headers.length).setFontWeight('bold').setBackground('#e8f0fb');
     return sh;
   }

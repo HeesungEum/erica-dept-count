@@ -737,9 +737,18 @@
 
   /* ═════════════════════ 이벤트 위임 ═════════════════════ */
   document.addEventListener('click', function (e) {
+    // 앱 안의 #링크는 브라우저 기본 이동 대신 직접 라우팅 (Apps Script iframe에서 빈 페이지가 뜨는 문제 방지)
+    var a = e.target.closest('a[href^="#"]');
+    if (a && !a.dataset.act) {
+      e.preventDefault();
+      var h = a.getAttribute('href');
+      if (location.hash === h) route(); else location.hash = h;
+      return;
+    }
     if (e.target.closest('[data-close]') || e.target.id === 'modal') { closeModal(); return; }
     var el = e.target.closest('[data-act]');
     if (!el) return;
+    if (el.tagName === 'A' && el.getAttribute('href') && el.getAttribute('href').charAt(0) === '#') e.preventDefault();
     var act = el.dataset.act, root = $('#modalBody');
     switch (act) {
       case 'toggleItem':

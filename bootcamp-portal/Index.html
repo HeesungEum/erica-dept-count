@@ -20,7 +20,7 @@
 
   <nav class="tabs" id="tabs">
     <a href="#dashboard" data-tab="dashboard">대시보드</a>
-    <a href="#items" data-tab="items">작성항목·배정</a>
+    <a href="#items" data-tab="items" class="admin-only">작성항목·배정</a>
     <a href="#dept" data-tab="dept">부서별 작성</a>
     <a href="#submit" data-tab="submit" class="tab-cta">초안 제출</a>
     <a href="#status" data-tab="status">제출현황</a>
@@ -42,7 +42,7 @@
   </div>
   <div class="toast" id="toast" hidden></div>
 
-  <script>window.__BOOT__ = <?!= boot ?>;</script>
+  <script>window.__BOOT__ = <?!= boot ?>; window.__START__ = <?!= start ?>;</script>
   <?!= include('App'); ?>
 </body>
 </html>

@@ -3,7 +3,7 @@
  * 화면(HTML)에서 google.script.run.api(action, payload) 로 호출합니다.
  */
 
-function doGet() {
+function doGet(e) {
   var t = HtmlService.createTemplateFromFile('Index');
   // 첫 화면 데이터를 HTML에 같이 실어 보내 왕복 1회로 로딩 (실패하면 화면에서 다시 요청)
   var boot = 'null';
@@ -11,6 +11,9 @@ function doGet() {
     boot = JSON.stringify(api('bootstrap')).replace(/</g, '\\u003c').replace(/\u2028|\u2029/g, '');
   } catch (e) { boot = 'null'; }
   t.boot = boot;
+  // 메일 링크 등에서 ?page=dept 로 열면 해당 화면으로 바로 이동(Apps Script는 # 해시가 전달되지 않음)
+  var pg = String((e && e.parameter && e.parameter.page) || '').replace(/[^a-z]/g, '');
+  t.start = JSON.stringify(pg);
   return t.evaluate()
     .setTitle('문제해결형 부트캠프 사업신청서 작성 포털')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1')
@@ -479,6 +482,7 @@ function sendCollabMail_(cfg, user, dept, fromDept, item, point, message, due, t
   var fromName = fromDept ? fromDept.name : '관리자';
   var url = '';
   try { url = ScriptApp.getService().getUrl(); } catch (e) { url = ''; }
+  var link = url ? url + (url.indexOf('?') < 0 ? '?' : '&') + 'page=dept' : '';
   var title = item.id + ' ' + item.title;
   var scope = point ? ('작성요소 ' + point.no + ' — ' + point.text) : '(항목 전체)';
   var subject = '[' + (cfg.PORTAL_TITLE || '사업신청서 작성 포털') + '] 협조 요청 — ' + title + ' (' + fromName + ')';
@@ -486,7 +490,7 @@ function sendCollabMail_(cfg, user, dept, fromDept, item, point, message, due, t
   var text = dept.name + ' TF 담당자님,\n\n' + fromName + '에서 사업신청서 작성 중 아래와 같이 협조(자료 제공)를 요청했습니다.\n\n' +
     '■ 작성항목: ' + title + '\n■ 작성 범위: ' + scope + '\n■ 요청 부서: ' + fromName + ' (' + user.email + ')\n' +
     (dueTxt ? '■ 회신 기한: ' + dueTxt + '\n' : '') + '\n■ 필요한 자료 / 요청 내용\n' + message + '\n\n' +
-    '포털의 [부서별 작성]에서 협조 항목을 확인하고, 자료는 [초안 제출]로 제출해 주세요.\n' + (url ? url + '\n' : '') +
+    '아래의 포털 부서별 작성하기를 통해 자료를 제출해주세요.\n' + (link ? link + '\n' : '') +
     '\n※ 문의는 이 메일에 회신하시면 요청 부서(' + user.email + ')로 전달됩니다.';
   var html = '<div style="font-family:Malgun Gothic,Apple SD Gothic Neo,sans-serif;font-size:14px;line-height:1.6;color:#222">' +
     '<p>' + escHtml_(dept.name) + ' TF 담당자님,</p><p><b>' + escHtml_(fromName) + '</b>에서 사업신청서 작성 중 아래와 같이 협조(자료 제공)를 요청했습니다.</p>' +
@@ -497,8 +501,8 @@ function sendCollabMail_(cfg, user, dept, fromDept, item, point, message, due, t
     (dueTxt ? '<tr><td style="padding:4px 12px 4px 0;color:#666">회신 기한</td><td><b>' + escHtml_(dueTxt) + '</b></td></tr>' : '') + '</table>' +
     '<p style="margin:14px 0 4px;color:#666">필요한 자료 / 요청 내용</p>' +
     '<div style="border-left:4px solid #1a5296;background:#f3f7fc;padding:10px 14px;white-space:pre-wrap">' + escHtml_(message) + '</div>' +
-    '<p>포털의 <b>부서별 작성</b>에서 협조 항목을 확인하고, 자료는 <b>초안 제출</b>로 제출해 주세요.</p>' +
-    (url ? '<p><a href="' + escHtml_(url) + '" style="background:#0f3160;color:#fff;padding:8px 16px;border-radius:6px;text-decoration:none">포털 열기</a></p>' : '') +
+    '<p>아래의 <b>포털 부서별 작성하기</b>를 통해 자료를 제출해주세요.</p>' +
+    (link ? '<p><a href="' + escHtml_(link) + '" style="background:#0f3160;color:#fff;padding:8px 16px;border-radius:6px;text-decoration:none">포털 부서별 작성하기 열기</a></p>' : '') +
     '<p style="color:#888;font-size:12px">이 메일에 회신하면 요청 부서(' + escHtml_(user.email) + ')로 전달됩니다.</p></div>';
   try {
     var opt = { to: to.join(','), subject: subject, body: text, htmlBody: html, name: '부트캠프 사업신청서 포털' };

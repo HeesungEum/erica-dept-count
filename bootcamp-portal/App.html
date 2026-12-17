@@ -804,7 +804,7 @@
           openModal('합본 패키지가 만들어졌습니다',
             '<p><b>' + esc(r.copied) + '개</b> 파일을 목차 순서대로 복사했습니다.' + (r.notHangul ? ' <span class="badge orange">한글 파일 아님 ' + r.notHangul + '</span>' : '') + '</p>' +
             '<p><a class="btn primary" href="' + esc(r.folderUrl) + '" target="_blank">📁 ' + esc(r.folderName) + ' 폴더 열기</a> <a class="btn" href="' + esc(r.sheetUrl) + '" target="_blank">📋 합본 순서표</a></p>' + miss +
-            '<p class="help">한글에서 폴더의 첫 파일을 연 뒤 나머지를 번호 순서대로 끼워 넣어 합치세요. 파일명 앞 4자리 번호가 목차 순서입니다.</p>');
+            '<p class="help">폴더를 PC로 내려받아 tools/hwpx_merge.py(또는 합치기.bat)로 합치면 파일명 앞 4자리 번호 순서대로 한 파일이 됩니다.</p>');
         }).catch(function (x) { toast(x, true); }).then(function () { rerender(); });
         break;
       case 'refreshCache': save('refreshCache', {}, '시트의 최신 내용을 반영했습니다.', el); break;

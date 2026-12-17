@@ -63,6 +63,7 @@ var SCHEMA = {
 
 var Db = (function () {
   var ssCache = null;
+  var memo = {};   // 한 번의 실행 안에서 같은 시트를 다시 읽지 않도록 보관
 
   function ss() {
     if (ssCache) return ssCache;
@@ -100,8 +101,13 @@ var Db = (function () {
     return v;
   }
 
-  /** 전체 행을 객체 배열로. _row 에 시트 행 번호 보관 */
+  /** 전체 행을 객체 배열로(복사본). _row 에 시트 행 번호 보관 */
   function all(table) {
+    if (!memo[table]) memo[table] = read(table);
+    return memo[table].map(function (o) { var c = {}; for (var k in o) c[k] = o[k]; return c; });
+  }
+
+  function read(table) {
     var sh = sheetOf(table);
     var values = sh.getDataRange().getValues();
     if (values.length < 2) return [];
@@ -134,12 +140,14 @@ var Db = (function () {
   }
 
   function insert(table, obj) {
+    delete memo[table];
     var sh = sheetOf(table);
     sh.appendRow(rowArray(sh, table, obj));
     return obj;
   }
 
   function insertMany(table, objs) {
+    delete memo[table];
     if (!objs.length) return;
     var sh = sheetOf(table);
     var rows = objs.map(function (o) { return rowArray(sh, table, o); });
@@ -156,6 +164,7 @@ var Db = (function () {
         var current = sh.getRange(rows[i]._row, 1, 1, width).getValues()[0];
         var merged = rowArray(sh, table, patch, current);
         sh.getRange(rows[i]._row, 1, 1, merged.length).setValues([merged]);
+        delete memo[table];
         var out = {};
         Object.keys(rows[i]).forEach(function (k) { out[k] = rows[i][k]; });
         Object.keys(patch).forEach(function (k) { out[k] = patch[k]; });
@@ -171,6 +180,7 @@ var Db = (function () {
     for (var i = rows.length - 1; i >= 0; i--) {
       if (String(rows[i][keyField]) === String(keyValue)) {
         sh.deleteRow(rows[i]._row);
+        delete memo[table];
         return true;
       }
     }
@@ -191,7 +201,7 @@ var Db = (function () {
 
   return {
     ss: ss, all: all, insert: insert, insertMany: insertMany, update: update, remove: remove,
-    ensureSheet: ensureSheet, setSpreadsheet: function (s) { ssCache = s; }
+    ensureSheet: ensureSheet, clearMemo: function () { memo = {}; }, setSpreadsheet: function (s) { ssCache = s; memo = {}; }
   };
 })();
 

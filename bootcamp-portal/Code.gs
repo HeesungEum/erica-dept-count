@@ -5,6 +5,12 @@
 
 function doGet() {
   var t = HtmlService.createTemplateFromFile('Index');
+  // 첫 화면 데이터를 HTML에 같이 실어 보내 왕복 1회로 로딩 (실패하면 화면에서 다시 요청)
+  var boot = 'null';
+  try {
+    boot = JSON.stringify(api('bootstrap')).replace(/</g, '\\u003c').replace(/\u2028|\u2029/g, '');
+  } catch (e) { boot = 'null'; }
+  t.boot = boot;
   return t.evaluate()
     .setTitle('부트캠프 사업신청서 작성 포털')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1')
@@ -17,9 +23,64 @@ function include(name) {
 
 /* ───────────────────────── 공통 ───────────────────────── */
 
+/* ───────────── 스냅샷 캐시 ─────────────
+ * 화면에 필요한 모든 시트를 한 번에 읽어 CacheService에 보관합니다.
+ * - 조회: 캐시에 있으면 시트를 전혀 읽지 않음
+ * - 포털에서 저장: 즉시 캐시를 다시 만듦
+ * - 시트를 직접 고친 경우: 최대 CACHE_SECONDS 뒤 반영, 또는 관리 화면 [캐시 새로고침]
+ */
+var SNAP_TABLES_ = ['config', 'depts', 'tf', 'items', 'points', 'assigns', 'subs', 'profs', 'resources', 'schedule'];
+var CACHE_SECONDS_ = 600;
+var CHUNK_ = 25000; // 글자 수(한글 3바이트 기준 항목당 100KB 한도 이내)
+var SNAP_ = null;
+
+function snapshot_() {
+  if (SNAP_) return SNAP_;
+  var cache = CacheService.getScriptCache();
+  var meta = cache.get('snap_meta');
+  if (meta) {
+    var m = meta.split('|'), n = Number(m[0]), stamp = m[1], keys = [];
+    for (var i = 0; i < n; i++) keys.push('snap_' + stamp + '_' + i);
+    var got = cache.getAll(keys);
+    if (keys.every(function (k) { return got[k] != null; })) {
+      try { SNAP_ = JSON.parse(keys.map(function (k) { return got[k]; }).join('')); return SNAP_; } catch (e) { /* 재생성 */ }
+    }
+  }
+  return rebuildSnapshot_();
+}
+
+function rebuildSnapshot_() {
+  var snap = {};
+  SNAP_TABLES_.forEach(function (t) {
+    snap[t] = Db.all(t).map(function (r) { delete r._row; return r; });
+  });
+  SNAP_ = snap;
+  try {
+    var json = JSON.stringify(snap), stamp = String(Date.now()), put = {}, n = 0;
+    for (var i = 0; i < json.length; i += CHUNK_) put['snap_' + stamp + '_' + (n++)] = json.slice(i, i + CHUNK_);
+    var cache = CacheService.getScriptCache();
+    cache.putAll(put, CACHE_SECONDS_ + 60);
+    cache.put('snap_meta', n + '|' + stamp, CACHE_SECONDS_);
+  } catch (e) { /* 캐시 실패 시에도 동작은 계속 */ }
+  return snap;
+}
+
+function invalidateSnapshot_() {
+  SNAP_ = null;
+  Db.clearMemo();
+  var cache = CacheService.getScriptCache();
+  var old = cache.get('snap_meta');
+  var keys = ['snap_meta'];
+  if (old) {
+    var om = old.split('|');
+    for (var j = 0; j < Number(om[0]); j++) keys.push('snap_' + om[1] + '_' + j);
+  }
+  cache.removeAll(keys);
+}
+
 function config_() {
   var c = {};
-  Db.all('config').forEach(function (r) { c[r.key] = String(r.value); });
+  snapshot_().config.forEach(function (r) { c[r.key] = String(r.value); });
   return c;
 }
 
@@ -28,7 +89,7 @@ function currentUser_(cfg) {
   try { email = Session.getActiveUser().getEmail() || ''; } catch (e) { email = ''; }
   email = String(email).toLowerCase();
   var admins = String(cfg.ADMIN_EMAILS || '').toLowerCase().split(/[,\s;]+/).filter(String);
-  var tf = Db.all('tf').filter(function (t) {
+  var tf = snapshot_().tf.filter(function (t) {
     return t.status !== '비활성' && String(t.email).toLowerCase() === email && email;
   });
   return {
@@ -74,12 +135,18 @@ function api(action, payload) {
   if (action === 'bootstrap') return handler(payload, user, cfg);
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
+  var result;
   try {
-    var result = handler(payload, user, cfg);
-    return result === undefined ? { ok: true } : result;
+    result = handler(payload, user, cfg);
+    invalidateSnapshot_();
+    rebuildSnapshot_();
   } finally {
     lock.releaseLock();
   }
+  // 저장 후 최신 데이터를 함께 돌려주어 화면이 다시 요청하지 않도록
+  cfg = config_();
+  user = currentUser_(cfg);
+  return { result: result === undefined ? { ok: true } : result, data: API_.bootstrap({}, user, cfg) };
 }
 
 var API_ = {};
@@ -87,6 +154,7 @@ var API_ = {};
 /* ───────────────────────── 조회 ───────────────────────── */
 
 API_.bootstrap = function (p, user, cfg) {
+  var snap = snapshot_();
   var publicCfg = {};
   ['PORTAL_TITLE', 'DRAFT_DEADLINE', 'FINAL_DEADLINE', 'PAGE_LIMIT', 'MAX_UPLOAD_MB', 'NOTICE', 'SUBMIT_POLICY', 'ALLOWED_DOMAIN']
     .forEach(function (k) { publicCfg[k] = cfg[k] || ''; });
@@ -94,33 +162,38 @@ API_.bootstrap = function (p, user, cfg) {
   publicCfg.submitFolderUrl = cfg.SUBMIT_FOLDER_ID ? 'https://drive.google.com/drive/folders/' + cfg.SUBMIT_FOLDER_ID : '';
   if (user.isAdmin) {
     publicCfg.ADMIN_EMAILS = cfg.ADMIN_EMAILS;
-    publicCfg.spreadsheetUrl = Db.ss().getUrl();
+    var ssId = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
+    publicCfg.spreadsheetUrl = ssId ? 'https://docs.google.com/spreadsheets/d/' + ssId + '/edit' : '';
   }
-  var strip = function (rows) { return rows.map(function (r) { delete r._row; return r; }); };
-  var tf = strip(Db.all('tf'));
-  var profs = strip(Db.all('profs'));
+  var tf = snap.tf, profs = snap.profs;
   if (!user.email) {
     // 계정을 알 수 없는 경우 연락처 비노출
-    tf.forEach(function (t) { t.phone = ''; t.email = t.email ? '(로그인 필요)' : ''; });
-    profs.forEach(function (x) { x.email = ''; });
+    tf = tf.map(function (t) { var c = JSON.parse(JSON.stringify(t)); c.phone = ''; c.email = c.email ? '(로그인 필요)' : ''; return c; });
+    profs = profs.map(function (x) { var c = JSON.parse(JSON.stringify(x)); c.email = ''; return c; });
   }
   return {
     user: user,
     config: publicCfg,
-    depts: strip(Db.all('depts')).map(function (d) {
-      d.folderUrl = d.folderId ? 'https://drive.google.com/drive/folders/' + d.folderId : '';
-      return d;
+    depts: snap.depts.map(function (d) {
+      var c = {}; for (var k in d) c[k] = d[k];
+      c.folderUrl = d.folderId ? 'https://drive.google.com/drive/folders/' + d.folderId : '';
+      return c;
     }),
     tf: tf,
-    items: strip(Db.all('items')),
-    points: strip(Db.all('points')),
-    assigns: strip(Db.all('assigns')),
-    subs: strip(Db.all('subs')),
+    items: snap.items,
+    points: snap.points,
+    assigns: snap.assigns,
+    subs: snap.subs,
     profs: profs,
-    resources: strip(Db.all('resources')),
-    schedule: strip(Db.all('schedule')),
+    resources: snap.resources,
+    schedule: snap.schedule,
     serverTime: nowStr_()
   };
+};
+
+/** 관리자: 시트를 직접 수정한 뒤 즉시 반영 */
+API_.refreshCache = function (p, user) {
+  requireAdmin_(user);
 };
 
 /* ───────────────────────── 제출 ───────────────────────── */

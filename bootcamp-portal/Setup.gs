@@ -87,6 +87,7 @@ function setup() {
   var itSheet = spreadsheet.getSheetByName(SCHEMA.items.sheet);
   if (itSheet) itSheet.setColumnWidth(3, 360);
 
+  invalidateSnapshot_();
   Logger.log('완료. 스프레드시트: ' + spreadsheet.getUrl());
   Logger.log('드라이브 루트: ' + root.getUrl());
   Logger.log('다음 단계: [배포] > [새 배포] > 웹 앱 (실행: 나, 액세스: 도메인 내 모든 사용자)');

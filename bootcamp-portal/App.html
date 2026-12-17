@@ -135,6 +135,7 @@
   /* ═════════════════════ 라우팅 ═════════════════════ */
   var PAGES = {};
   function route() {
+    S.ready = true;
     var h = (location.hash || '#dashboard').slice(1).split('/');
     S.route = PAGES[h[0]] ? h[0] : 'dashboard';
     S.routeArg = h[1] ? decodeURIComponent(h[1]) : '';
@@ -472,11 +473,11 @@
     Promise.all(F.files.map(function (f) {
       return readB64(f).then(function (b) { return { name: f.name, mimeType: f.type, data: b }; });
     })).then(function (files) {
-      return run('submit', { deptId: F.deptId, itemId: F.itemId, pointIds: F.pointIds, name: F.name, memo: F.memo, files: files });
+      return write('submit', { deptId: F.deptId, itemId: F.itemId, pointIds: F.pointIds, name: F.name, memo: F.memo, files: files });
     }).then(function (res) {
-      toast('제출되었습니다. (' + res.saved.length + '개 파일, v' + res.saved[0].version + ')');
       F.files = []; F.memo = '';
-      return reload();
+      rerender();
+      toast('제출되었습니다. (' + res.saved.length + '개 파일, v' + res.saved[0].version + ')');
     }).catch(function (e) { toast(e, true); btn.disabled = false; btn.textContent = '제출하기'; });
   }
 
@@ -667,7 +668,8 @@
       '<dt>부서별 제출</dt><dd><a href="' + esc(cfg.submitFolderUrl) + '" target="_blank">열기</a></dd>' +
       '<dt>관리자</dt><dd class="small">' + esc(cfg.ADMIN_EMAILS) + '</dd>' +
       '<dt>제출 정책</dt><dd class="small">' + (cfg.SUBMIT_POLICY === 'tf' ? 'TF명단 등록 계정만 제출' : esc(cfg.ALLOWED_DOMAIN || '') + ' 계정 누구나 제출(부서 선택)') + '</dd></dl>' +
-      '<p class="help">관리자 추가·마감일·공지 문구는 스프레드시트 <b>설정</b> 시트에서 바꾼 뒤 이 페이지를 새로고침하세요.</p></div>' +
+      '<p class="help">관리자 추가·마감일·공지 문구 등 스프레드시트를 직접 고친 경우 최대 10분 뒤 자동 반영됩니다. 바로 반영하려면 ↓</p>' +
+      '<button class="btn sm" data-act="refreshCache">🔄 캐시 새로고침 (시트 변경 즉시 반영)</button></div>' +
       '<div class="card"><h3>부서 관리 <button class="btn sm" data-act="editDept">+ 부서 추가</button></h3><div class="table-wrap"><table><thead><tr><th>부서명</th><th>약칭</th><th>구분</th><th class="num">배정</th><th></th></tr></thead><tbody>' +
       d.depts.map(function (dp) { return '<tr' + (dp.active === 'N' ? ' style="opacity:.5"' : '') + '><td>' + esc(dp.name) + '</td><td>' + esc(dp.short) + '</td><td class="small">' + esc(dp.type) + '</td><td class="num">' + deptItems(dp.id).length + '</td><td><button class="btn sm" data-act="editDept" data-id="' + esc(dp.id) + '">수정</button></td></tr>'; }).join('') +
       '</tbody></table></div></div></div>' +
@@ -729,7 +731,7 @@
   }
   function save(action, payload, msg, btn) {
     if (btn) { btn.disabled = true; btn.textContent = '저장 중…'; }
-    return run(action, payload).then(function () { closeModal(); toast(msg || '저장되었습니다.'); return reload(); })
+    return write(action, payload).then(function () { closeModal(); toast(msg || '저장되었습니다.'); })
       .catch(function (e) { toast(e, true); if (btn) { btn.disabled = false; btn.textContent = '저장'; } });
   }
 
@@ -752,7 +754,7 @@
       case 'resetForm': S.form = null; rerender(); break;
       case 'doSubmit': doSubmit(); break;
       case 'withdraw':
-        if (confirm('이 제출을 취소할까요? 드라이브 파일은 휴지통으로 이동합니다.')) run('withdrawSubmission', { id: el.dataset.id }).then(function () { toast('취소되었습니다.'); reload(); }).catch(function (x) { toast(x, true); });
+        if (confirm('이 제출을 취소할까요? 드라이브 파일은 휴지통으로 이동합니다.')) write('withdrawSubmission', { id: el.dataset.id }).then(function () { toast('취소되었습니다.'); }).catch(function (x) { toast(x, true); });
         break;
       case 'statusView': S.statusView = el.dataset.v; rerender(); break;
       case 'review': reviewSub(el.dataset.id); break;
@@ -783,26 +785,31 @@
         if (confirm('이 배정을 삭제할까요?')) save('deleteAssign', { id: el.dataset.id }, '삭제되었습니다.');
         break;
       case 'editItem': editItem(el.dataset.id); break;
+      case 'refreshCache': save('refreshCache', {}, '시트의 최신 내용을 반영했습니다.', el); break;
       case 'saveItem': var iv = formVals(root); iv.id = root.dataset.id; save('saveItem', iv, null, el); break;
     }
   });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeModal(); });
 
   /* ═════════════════════ 시작 ═════════════════════ */
-  function reload() {
-    return run('bootstrap').then(function (data) {
-      S.data = data; index();
-      document.body.classList.toggle('is-admin', !!data.user.isAdmin);
-      if (data.config.PORTAL_TITLE) $('#portalTitle').textContent = data.config.PORTAL_TITLE;
-      var u = data.user;
-      $('#userbox').innerHTML = esc(u.email || '로그인 정보 없음') + (u.isAdmin ? '<span class="badge gold">관리자</span>' : '') +
-        (u.deptIds && u.deptIds.length ? '<span class="badge">' + esc(u.deptIds.map(deptShort).join('·')) + '</span>' : '');
-      if (S.form && !S.form.deptId) S.form.deptId = myDept();
-      rerender();
-    });
+  function applyData(data) {
+    S.data = data; index();
+    document.body.classList.toggle('is-admin', !!data.user.isAdmin);
+    if (data.config.PORTAL_TITLE) $('#portalTitle').textContent = data.config.PORTAL_TITLE;
+    var u = data.user;
+    $('#userbox').innerHTML = esc(u.email || '로그인 정보 없음') + (u.isAdmin ? '<span class="badge gold">관리자</span>' : '') +
+      (u.deptIds && u.deptIds.length ? '<span class="badge">' + esc(u.deptIds.map(deptShort).join('·')) + '</span>' : '');
+    if (S.form && !S.form.deptId) S.form.deptId = myDept();
+    if (S.ready) rerender();
+  }
+  function reload() { return run('bootstrap').then(applyData); }
+  /** 저장 요청: 서버가 결과와 최신 데이터를 함께 돌려줌 → 추가 요청 없이 화면 갱신 */
+  function write(action, payload) {
+    return run(action, payload).then(function (r) { if (r && r.data) applyData(r.data); return r ? r.result : null; });
   }
   window.addEventListener('hashchange', route);
-  reload().then(route).catch(function (e) {
+  var boot = window.__BOOT__;
+  (boot ? Promise.resolve(applyData(boot)) : reload()).then(route).catch(function (e) {
     $('#app').innerHTML = '<div class="card empty"><b>포털을 불러오지 못했습니다.</b><br>' + esc(e) + '</div>';
   });
 })();

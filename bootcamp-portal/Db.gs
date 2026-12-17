@@ -64,6 +64,8 @@ var SCHEMA = {
 var Db = (function () {
   var ssCache = null;
   var memo = {};   // 한 번의 실행 안에서 같은 시트를 다시 읽지 않도록 보관
+  var dirty = {};  // 이번 실행에서 쓰기가 일어난 표
+  var hmCache = {}; // 표별 헤더 위치(한 실행 안에서 재사용)
 
   function ss() {
     if (ssCache) return ssCache;
@@ -82,13 +84,15 @@ var Db = (function () {
 
   /** 헤더 이름 → 열 인덱스(0-base) */
   function headerMap(sh, table) {
+    if (hmCache[table]) return hmCache[table];
     var lastCol = sh.getLastColumn();
     var header = lastCol ? sh.getRange(1, 1, 1, lastCol).getValues()[0] : [];
     var map = {};
     SCHEMA[table].cols.forEach(function (c) {
       map[c[0]] = header.indexOf(c[1]);
     });
-    return { map: map, width: header.length };
+    hmCache[table] = { map: map, width: header.length };
+    return hmCache[table];
   }
 
   function toCell(v) {
@@ -140,14 +144,14 @@ var Db = (function () {
   }
 
   function insert(table, obj) {
-    delete memo[table];
+    delete memo[table]; dirty[table] = 1;
     var sh = sheetOf(table);
     sh.appendRow(rowArray(sh, table, obj));
     return obj;
   }
 
   function insertMany(table, objs) {
-    delete memo[table];
+    delete memo[table]; dirty[table] = 1;
     if (!objs.length) return;
     var sh = sheetOf(table);
     var rows = objs.map(function (o) { return rowArray(sh, table, o); });
@@ -164,7 +168,7 @@ var Db = (function () {
         var current = sh.getRange(rows[i]._row, 1, 1, width).getValues()[0];
         var merged = rowArray(sh, table, patch, current);
         sh.getRange(rows[i]._row, 1, 1, merged.length).setValues([merged]);
-        delete memo[table];
+        delete memo[table]; dirty[table] = 1;
         var out = {};
         Object.keys(rows[i]).forEach(function (k) { out[k] = rows[i][k]; });
         Object.keys(patch).forEach(function (k) { out[k] = patch[k]; });
@@ -180,7 +184,7 @@ var Db = (function () {
     for (var i = rows.length - 1; i >= 0; i--) {
       if (String(rows[i][keyField]) === String(keyValue)) {
         sh.deleteRow(rows[i]._row);
-        delete memo[table];
+        delete memo[table]; dirty[table] = 1;
         return true;
       }
     }
@@ -201,7 +205,9 @@ var Db = (function () {
 
   return {
     ss: ss, all: all, insert: insert, insertMany: insertMany, update: update, remove: remove,
-    ensureSheet: ensureSheet, clearMemo: function () { memo = {}; }, setSpreadsheet: function (s) { ssCache = s; memo = {}; }
+    ensureSheet: ensureSheet, clearMemo: function () { memo = {}; hmCache = {}; },
+    takeDirty: function () { var k = Object.keys(dirty); dirty = {}; return k; },
+    setSpreadsheet: function (s) { ssCache = s; memo = {}; hmCache = {}; }
   };
 })();
 

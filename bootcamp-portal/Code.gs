@@ -65,6 +65,28 @@ function rebuildSnapshot_() {
   return snap;
 }
 
+/** 쓰기 후: 바뀐 표만 다시 읽어 스냅샷·캐시를 갱신(전체 재조회 없음) */
+function patchSnapshot_(tables) {
+  var snap = snapshot_();
+  var changed = false;
+  tables.forEach(function (t) {
+    if (SNAP_TABLES_.indexOf(t) < 0) return;
+    snap[t] = Db.all(t).map(function (r) { delete r._row; return r; });
+    changed = true;
+  });
+  if (!changed) return;
+  var cache = CacheService.getScriptCache();
+  var old = cache.get('snap_meta'), oldKeys = [];
+  if (old) { var om = old.split('|'); for (var j = 0; j < Number(om[0]); j++) oldKeys.push('snap_' + om[1] + '_' + j); }
+  try {
+    var json = JSON.stringify(snap), stamp = String(Date.now()), put = {}, n = 0;
+    for (var i = 0; i < json.length; i += CHUNK_) put['snap_' + stamp + '_' + (n++)] = json.slice(i, i + CHUNK_);
+    cache.putAll(put, CACHE_SECONDS_ + 60);
+    cache.put('snap_meta', n + '|' + stamp, CACHE_SECONDS_);
+    if (oldKeys.length) cache.removeAll(oldKeys);
+  } catch (e) { invalidateSnapshot_(); }
+}
+
 function invalidateSnapshot_() {
   SNAP_ = null;
   Db.clearMemo();
@@ -137,9 +159,11 @@ function api(action, payload) {
   lock.waitLock(30000);
   var result;
   try {
+    snapshot_();           // 캐시에서 먼저 읽어 둠(없을 때만 시트 조회)
+    Db.takeDirty();
     result = handler(payload, user, cfg);
-    invalidateSnapshot_();
-    rebuildSnapshot_();
+    if (action === 'refreshCache') { invalidateSnapshot_(); rebuildSnapshot_(); }
+    else patchSnapshot_(Db.takeDirty());
   } finally {
     lock.releaseLock();
   }

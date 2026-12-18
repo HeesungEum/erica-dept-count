@@ -782,6 +782,37 @@
       function (root) { root.dataset.id = id || ''; });
   }
 
+  function tfMailRecipients(ids) {
+    var all = {};
+    S.data.tf.forEach(function (t) {
+      if (t.status === '비활성' || !/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(String(t.email || '').trim())) return;
+      if (ids && ids.length && ids.indexOf(t.deptId) < 0) return;
+      all[String(t.email).trim().toLowerCase()] = 1;
+    });
+    return Object.keys(all).length;
+  }
+  function tfMail() {
+    var depts = S.data.depts.filter(function (dp) { return dp.active !== 'N'; });
+    var title = (S.data.config.PORTAL_TITLE || '사업신청서 작성 포털');
+    openModal('TF 전체 메일 발송',
+      '<label class="f">받는 부서 <span class="small muted">(선택 안 하면 이메일이 등록된 TF 전체)</span></label>' +
+      '<div style="max-height:150px;overflow:auto;border:1px solid #d9dee5;border-radius:6px;padding:6px 10px">' +
+      depts.map(function (dp) { return '<label style="display:inline-block;width:48%;font-size:13px"><input type="checkbox" name="td" value="' + esc(dp.id) + '"> ' + esc(dp.name) + '</label>'; }).join('') + '</div>' +
+      '<div class="help" id="tmCount"></div>' +
+      field('제목', 'subject', '[' + title + '] 부서별 작성 자료 제출 안내', true) +
+      '<label class="f">내용 <span class="req">*</span></label><textarea name="body" rows="12" placeholder="안내 내용을 입력하세요."></textarea>' +
+      '<label style="display:block;margin-top:8px;font-size:13px"><input type="checkbox" name="withLink" checked> 하단에 「포털 부서별 제출 열기」 버튼 넣기</label>' +
+      '<label style="display:block;margin-top:4px;font-size:13px"><input type="checkbox" name="test"> <b>나에게만 테스트 발송</b> (실제 TF에게는 가지 않음)</label>' +
+      '<div class="modal-foot"><button class="btn" data-close>취소</button><button class="btn primary" data-act="sendTfMail">발송</button></div>',
+      function (root) {
+        var upd = function () {
+          var ids = $all('input[name=td]:checked', root).map(function (x) { return x.value; });
+          $('#tmCount', root).textContent = '수신 예정: ' + tfMailRecipients(ids) + '명 (중복·이메일 미등록·비활성 제외)';
+        };
+        root.addEventListener('change', upd); upd();
+      });
+  }
+
   /* ═════════════════════ 자료실 ═════════════════════ */
   PAGES.library = function () {
     var d = S.data, isAdmin = d.user.isAdmin;
@@ -834,7 +865,9 @@
       '<p class="help">관리자 추가·마감일·공지 문구 등 스프레드시트를 직접 고친 경우 최대 10분 뒤 자동 반영됩니다. 바로 반영하려면 ↓</p>' +
       '<button class="btn sm" data-act="refreshCache">🔄 캐시 새로고침 (시트 변경 즉시 반영)</button>' +
       '<p class="help" style="margin-top:12px">자료실 파일은 <b>TF 명단에 이메일이 등록된 사람</b>(비활성 제외)과 관리자·증빙총괄이 열람·다운로드할 수 있습니다. TF 명단을 저장할 때마다 자동으로 맞춰지며, 시트를 직접 고쳤다면 ↓</p>' +
-      '<button class="btn sm" data-act="syncLib">📚 자료실 권한 동기화</button></div>' +
+      '<button class="btn sm" data-act="syncLib">📚 자료실 권한 동기화</button>' +
+      '<p class="help" style="margin-top:12px">TF 담당자 전체(또는 선택한 부서)에게 안내 메일을 보냅니다. 수신자는 숨은참조로 가려지고 회신은 나에게 옵니다.</p>' +
+      '<button class="btn sm primary" data-act="tfMail">✉ TF 전체 메일 발송</button></div>' +
       '<div class="card"><h3>부서 관리 <button class="btn sm" data-act="editDept">+ 부서 추가</button></h3><div class="table-wrap"><table><thead><tr><th>부서명</th><th>약칭</th><th>구분</th><th class="num">배정</th><th></th></tr></thead><tbody>' +
       d.depts.map(function (dp) { return '<tr' + (dp.active === 'N' ? ' style="opacity:.5"' : '') + '><td>' + esc(dp.name) + '</td><td>' + esc(dp.short) + '</td><td class="small">' + esc(dp.type) + '</td><td class="num">' + deptItems(dp.id).length + '</td><td><button class="btn sm" data-act="editDept" data-id="' + esc(dp.id) + '">수정</button></td></tr>'; }).join('') +
       '</tbody></table></div></div></div>' +
@@ -1073,6 +1106,19 @@
             '<p><a class="btn primary" href="' + esc(r.folderUrl) + '" target="_blank">📁 ' + esc(r.folderName) + ' 폴더 열기</a> <a class="btn" href="' + esc(r.sheetUrl) + '" target="_blank">📋 합본 순서표</a></p>' + miss +
             '<p class="help">폴더를 PC로 내려받아 tools/hwpx_merge.py(또는 합치기.bat)로 합치면 파일명 앞 4자리 번호 순서대로 한 파일이 됩니다.</p>');
         }).catch(function (x) { toast(x, true); }).then(function () { rerender(); });
+        break;
+      case 'tfMail': tfMail(); break;
+      case 'sendTfMail':
+        var tv = formVals(root);
+        var tids = $all('input[name=td]:checked', root).map(function (x) { return x.value; });
+        var isTest = !!root.querySelector('input[name=test]:checked');
+        if (!String(tv.subject || '').trim() || !String(tv.body || '').trim()) { toast('제목과 내용을 입력하세요.', true); break; }
+        var cnt = tfMailRecipients(tids);
+        if (!isTest && !confirm('TF 담당자 ' + cnt + '명에게 메일을 발송합니다. 보낼까요? (발송 후 취소할 수 없습니다)')) break;
+        el.disabled = true; el.textContent = '발송 중…';
+        write('sendTfMail', { subject: tv.subject, body: tv.body, deptIds: tids, withLink: !!root.querySelector('input[name=withLink]:checked'), test: isTest })
+          .then(function (r) { closeModal(); toast(r.test ? '테스트 메일을 내 계정으로 보냈습니다.' : 'TF ' + r.sent + '명에게 메일을 발송했습니다.'); })
+          .catch(function (x) { toast(x, true); el.disabled = false; el.textContent = '발송'; });
         break;
       case 'syncLib':
         el.disabled = true; el.textContent = '동기화 중…';

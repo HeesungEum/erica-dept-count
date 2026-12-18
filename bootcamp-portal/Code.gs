@@ -711,6 +711,39 @@ function syncLibraryAccess_(cfg) {
   return out;
 }
 
+/** 관리자: TF 담당자에게 안내 메일 발송 (수신자는 숨은참조, 회신은 발송 관리자에게) */
+API_.sendTfMail = function (p, user, cfg) {
+  requireAdmin_(user);
+  var subject = String(p.subject || '').trim(), body = String(p.body || '').trim();
+  if (!subject) throw new Error('메일 제목을 입력하세요.');
+  if (!body) throw new Error('메일 내용을 입력하세요.');
+  if (subject.length > 200) throw new Error('제목이 너무 깁니다.');
+  if (body.length > 20000) throw new Error('내용이 너무 깁니다.');
+  if (!isEmail_(user.email)) throw new Error('발송 관리자의 이메일을 확인할 수 없습니다.');
+  var pick = (p.deptIds && p.deptIds.length) ? p.deptIds : null;
+  var to = Db.all('tf').filter(function (t) {
+    return t.status !== '비활성' && isEmail_(t.email) && (!pick || pick.indexOf(t.deptId) >= 0);
+  }).map(function (t) { return String(t.email).trim().toLowerCase(); })
+    .filter(function (v, i, a) { return a.indexOf(v) === i; });
+  var test = !!p.test;
+  if (!test && !to.length) throw new Error('선택한 부서에 이메일이 등록된 TF가 없습니다.');
+  try {
+    var left = MailApp.getRemainingDailyQuota();
+    if (!test && left < to.length) throw new Error('오늘 남은 메일 발송 한도(' + left + '건)보다 수신자(' + to.length + '명)가 많습니다. 부서를 나눠 발송하거나 내일 발송하세요.');
+  } catch (e) { if (/발송 한도/.test(String(e.message))) throw e; }
+  var link = '';
+  if (p.withLink) { try { link = ScriptApp.getService().getUrl() + '?page=submit'; } catch (e2) { link = ''; } }
+  var text = body + (link ? '\n\n포털 열기: ' + link : '');
+  var html = '<div style="font-family:Malgun Gothic,Apple SD Gothic Neo,sans-serif;font-size:14px;line-height:1.7;color:#222;white-space:pre-wrap">' + escHtml_(body) + '</div>' +
+    (link ? '<p style="margin:18px 0"><a href="' + escHtml_(link) + '" style="background:#1a5296;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;font-weight:bold">포털 부서별 제출 열기</a></p>' : '');
+  var opt = { to: user.email, subject: (test ? '[테스트] ' : '') + subject, body: text, htmlBody: html, replyTo: user.email, name: '부트캠프 사업신청서 포털' };
+  if (!test) opt.bcc = to.join(',');
+  try { MailApp.sendEmail(opt); }
+  catch (e3) { throw new Error('메일 발송 실패: ' + String(e3.message || e3).slice(0, 120)); }
+  log_(user, test ? 'tfmail.test' : 'tfmail.send', subject + ' / ' + (test ? '테스트' : to.length + '명'));
+  return { sent: test ? 1 : to.length, test: test };
+};
+
 /** 관리자: 자료실 권한을 즉시 다시 맞춤 */
 API_.syncLibrary = function (p, user, cfg) {
   requireAdmin_(user);

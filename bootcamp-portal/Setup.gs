@@ -42,6 +42,7 @@ function setup() {
     if (!spreadsheet.getSheetByName(SCHEMA[t].sheet) || fresh) Db.ensureSheet(spreadsheet, t);
     else Db.ensureColumns(spreadsheet, t);
   });
+  addMissingItems_();
   migrateNoCollab_(spreadsheet, props);
   migrateCollabTable_(spreadsheet, props);
   if (fresh) {
@@ -142,6 +143,35 @@ function parseAssign_(spec) {
       state: flag === '+' ? '제안' : '확정'
     };
   });
+}
+
+/** 시드에 새로 추가된 작성항목(예: 0-3, 0-4)을 기존 시트에도 보충. 이미 있는 항목은 건드리지 않음 */
+function addMissingItems_() {
+  var items = Db.all('items');
+  if (!items.length) return;            // 빈 시트는 seedItems_가 처리
+  var have = {}; items.forEach(function (i) { have[i.id] = i; });
+  var at = nowStr_(), newItems = [], newPoints = [], newAssigns = [];
+  var prevOrder = 0;
+  SEED.ITEMS.forEach(function (it) {
+    var id = it[0];
+    if (have[id]) { prevOrder = Number(have[id].order) || prevOrder; return; }
+    prevOrder += 1;                      // 직전 항목 바로 뒤(다음 항목 번호보다 작게)
+    newItems.push({ id: id, chapter: it[1], title: it[2], pages: it[3], kind: it[4], order: prevOrder, due: '2026-12-23', note: it[6] });
+    parseAssign_(it[5]).forEach(function (a) {
+      newAssigns.push({ id: newId_('A'), itemId: id, pointId: '', deptId: a.deptId, role: a.role, basis: a.basis, state: a.state, note: '', updatedBy: 'setup', updatedAt: at });
+    });
+    it[7].forEach(function (p, j) {
+      var pid = id + '#' + (j + 1);
+      newPoints.push({ id: pid, itemId: id, no: p[0], text: p[1], order: j + 1 });
+      parseAssign_(p[2]).forEach(function (a) {
+        newAssigns.push({ id: newId_('A'), itemId: id, pointId: pid, deptId: a.deptId, role: a.role, basis: a.basis, state: a.state, note: '', updatedBy: 'setup', updatedAt: at });
+      });
+    });
+  });
+  if (newItems.length) {
+    Db.insertMany('items', newItems); Db.insertMany('points', newPoints); Db.insertMany('assigns', newAssigns);
+    Logger.log('작성항목 ' + newItems.map(function (x) { return x.id; }).join(', ') + ' 추가');
+  }
 }
 
 /** 1회만: 이전에 넣어 둔 협조·자료요청 배정을 모두 삭제(주관만 남김) */

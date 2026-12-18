@@ -25,6 +25,7 @@
     <a href="#dept" data-tab="dept">타부서 협조요청</a>
     <a href="#status" data-tab="status">제출현황</a>
     <a href="#evidence" data-tab="evidence">증빙자료</a>
+    <a href="#indicators" data-tab="indicators">지표관리</a>
     <a href="#people" data-tab="people">참여교수·학과</a>
     <a href="#tf" data-tab="tf">TF 명단</a>
     <a href="#library" data-tab="library">자료실</a>
@@ -44,6 +45,7 @@
   <div class="toast" id="toast" hidden></div>
 
   <script>window.__BOOT__ = <?!= boot ?>; window.__START__ = <?!= start ?>;</script>
+  <?!= include('Indicators'); ?>
   <?!= include('App'); ?>
 </body>
 </html>

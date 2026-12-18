@@ -603,6 +603,46 @@
       }).catch(function (e) { toast(e, true); btn.disabled = false; btn.textContent = '등록하기'; });
   }
 
+  /* ═════════════════════ 지표관리 (참고표) ═════════════════════ */
+  PAGES.indicators = function () {
+    var D = window.__IND__ || { rows: [], defs: [], notes: [], header: [] };
+    var q = (S.indQ || '').trim().toLowerCase();
+    var lead = S.data.depts.filter(function (x) { return x.id === 'ICPBL'; })[0];
+    var head = '<tr>' + D.header.map(function (h) { return '<th>' + esc(h) + '</th>'; }).join('') + '</tr>';
+    var body = D.rows.map(function (r) {
+      return '<tr>' + r.map(function (c) {
+        var t = c.t === '' ? '&nbsp;' : esc(c.t);
+        var bold = c.c === 'grp' ? ' style="font-weight:700;background:#eef3fa;text-align:center"' : '';
+        var cls = c.c === 'ex' ? ' style="color:#1a5fd0"' : bold;
+        return '<td' + (c.rs > 1 ? ' rowspan="' + c.rs + '"' : '') + (c.cs > 1 ? ' colspan="' + c.cs + '"' : '') + cls + '>' + t + '</td>';
+      }).join('') + '</tr>';
+    }).join('');
+    var defs = D.defs.filter(function (x) { return !q || (x.name + ' ' + x.lines.join(' ')).toLowerCase().indexOf(q) >= 0; });
+    var defRows = defs.map(function (x) {
+      return '<tr><td style="white-space:nowrap;vertical-align:top"><b>' + esc(x.name) + '</b></td><td class="small">' + x.lines.map(function (l) {
+        var star = l.charAt(0) === '*' || l.charAt(0) === '-';
+        return '<div style="' + (star ? 'color:var(--muted);margin-left:12px' : 'margin-top:4px') + '">' + esc(l) + '</div>';
+      }).join('') + '</td></tr>';
+    }).join('');
+    var items = ['0-3', '0-4'].map(function (id) { return IX.item[id]; }).filter(Boolean);
+    return '<div class="page-head"><div><h2>지표관리 <span class="badge gold">작성 주관 ' + esc(lead ? lead.name : 'IC-PBL교수학습센터') + '</span></h2>' +
+      '<p>사업계획서 양식의 <b>지표관리 계획 총괄표</b>와 <b>공통지표 정의 및 산정 기준</b>입니다. 작성은 IC-PBL교수학습센터가 주관하며, 다른 부서도 목표값·지표를 설계할 때 참고할 수 있습니다.</p></div></div>' +
+      (viewAll() && items.length ? '<div class="notice">작성 항목: ' + items.map(function (it) { return '<a href="#items/' + esc(it.id) + '"><b>' + esc(it.id) + '</b> ' + esc(it.title) + '</a>'; }).join(' · ') + '</div>' : '') +
+      '<div class="card"><h3>지표관리 계획 총괄표 — 작성방법</h3><ul class="small" style="margin:0;padding-left:18px;line-height:1.7">' +
+      D.notes.map(function (n, i) { return '<li>' + (i === 0 ? '<b>' + esc(n) + '</b>' : esc(n)) + '</li>'; }).join('') + '</ul></div>' +
+      '<div class="card"><h3>지표관리 계획 총괄표 <span class="muted small">(파란색은 예시)</span></h3><div class="table-wrap"><table class="ind"><thead>' + head + '</thead><tbody>' + body + '</tbody></table></div></div>' +
+      '<div class="card"><h3>공통지표 정의 및 산정 기준 <span class="muted small">※ 해당표는 제출 시 삭제 요망</span></h3>' +
+      '<div class="toolbar"><input class="grow" type="text" id="indQ" placeholder="지표명·내용 검색" value="' + esc(S.indQ || '') + '"></div>' +
+      '<div class="table-wrap"><table><thead><tr><th style="width:200px">지표명</th><th>산정 방법 및 목표값 작성 기준</th></tr></thead><tbody>' + (defRows || '<tr><td colspan="2" class="empty">검색 결과가 없습니다.</td></tr>') + '</tbody></table></div></div>';
+  };
+  PAGES.indicators.mount = function () {
+    var deb;
+    $('#indQ').addEventListener('input', function (e) {
+      clearTimeout(deb); var v = e.target.value;
+      deb = setTimeout(function () { S.indQ = v; rerender(); var el = $('#indQ'); el.focus(); el.setSelectionRange(v.length, v.length); }, 250);
+    });
+  };
+
   /* ═════════════════════ 제출현황 ═════════════════════ */
   PAGES.status = function () {
     var d = S.data, isAdmin = d.user.isAdmin;

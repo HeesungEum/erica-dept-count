@@ -56,7 +56,12 @@ var SCHEMA = {
   profs: {
     sheet: '참여교수',
     cols: [['id', 'ID'], ['no', '연번'], ['name', '성명'], ['college', '단과대학'], ['dept', '학과·학부'],
-           ['field', '전공계열'], ['role', '참여역할'], ['email', '이메일'], ['status', '상태'], ['note', '비고']]
+           ['field', '전공계열'], ['role', '참여역할'], ['email', '이메일'], ['status', '상태'], ['note', '비고'],
+           ['updatedAt', '최근변경일시'], ['updatedBy', '최근변경자']]
+  },
+  profHist: {
+    sheet: '참여교수이력',
+    cols: [['id', '이력ID'], ['at', '변경일시'], ['profId', '교수ID'], ['name', '성명'], ['action', '구분'], ['changes', '변경내용'], ['by', '변경자']]
   },
   resources: {
     sheet: '자료실',

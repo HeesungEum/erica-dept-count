@@ -32,7 +32,7 @@ function include(name) {
  * - 포털에서 저장: 즉시 캐시를 다시 만듦
  * - 시트를 직접 고친 경우: 최대 CACHE_SECONDS 뒤 반영, 또는 관리 화면 [캐시 새로고침]
  */
-var SNAP_TABLES_ = ['config', 'depts', 'tf', 'items', 'points', 'assigns', 'subs', 'profs', 'resources', 'schedule', 'collabs', 'evi'];
+var SNAP_TABLES_ = ['config', 'depts', 'tf', 'items', 'points', 'assigns', 'subs', 'profs', 'profHist', 'resources', 'schedule', 'collabs', 'evi'];
 var CACHE_SECONDS_ = 600;
 var CHUNK_ = 25000; // 글자 수(한글 3바이트 기준 항목당 100KB 한도 이내)
 var SNAP_ = null;
@@ -242,6 +242,7 @@ API_.bootstrap = function (p, user, cfg) {
     collabs: collabs,
     evi: evi,
     profs: profs,
+    profHist: (snap.profHist || []).map(function (h) { return user.isAdmin ? h : { id: h.id, at: h.at, profId: h.profId, name: h.name, action: h.action, changes: h.changes }; }),
     resources: snap.resources,
     schedule: snap.schedule,
     serverTime: nowStr_()
@@ -491,20 +492,38 @@ API_.saveTf = function (p, user, cfg) {
 
 /* ───────────────────────── 참여교수 ───────────────────────── */
 
+var PROF_LABELS_ = { name: '성명', college: '단과대학', dept: '학과·학부', field: '전공계열', role: '참여역할', email: '이메일', status: '상태', note: '비고' };
+
 API_.saveProf = function (p, user) {
   requireAdmin_(user);
   var rec = {
     name: p.name, college: p.college, dept: p.dept, field: p.field || '', role: p.role || '',
     email: p.email || '', status: p.status || '참여', note: p.note || ''
   };
+  var now = nowStr_(), action, changes = [];
+  rec.updatedAt = now;
+  rec.updatedBy = user.email;
   if (p.id) {
+    var cur = Db.all('profs').filter(function (x) { return x.id === p.id; })[0];
+    if (!cur) throw new Error('대상을 찾을 수 없습니다.');
+    Object.keys(PROF_LABELS_).forEach(function (k) {
+      var a = String(cur[k] == null ? '' : cur[k]), b = String(rec[k] == null ? '' : rec[k]);
+      if (a === b) return;
+      changes.push(k === 'email' ? '이메일 변경' : PROF_LABELS_[k] + ': ' + (a || '(없음)') + ' → ' + (b || '(없음)'));
+    });
+    if (!changes.length) { delete rec.updatedAt; delete rec.updatedBy; return { unchanged: true }; }
+    action = (cur.status !== '제외' && rec.status === '제외') ? '제외' : '수정';
     Db.update('profs', 'id', p.id, rec);
+    rec.id = p.id;
   } else {
     var all = Db.all('profs');
     rec.id = newId_('P');
     rec.no = all.reduce(function (m, x) { return Math.max(m, Number(x.no) || 0); }, 0) + 1;
     Db.insert('profs', rec);
+    action = '추가';
+    changes.push(rec.college + ' ' + rec.dept + (rec.role ? ' / ' + rec.role : ''));
   }
+  Db.insert('profHist', { id: newId_('PH'), at: now, profId: rec.id, name: rec.name, action: action, changes: changes.join('; ').slice(0, 800), by: user.email });
   log_(user, 'prof.save', rec.name);
 };
 

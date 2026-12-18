@@ -66,6 +66,13 @@
           "url": "https://script.google.com/a/macros/hanyang.ac.kr/s/AKfycbyyFWOXiM9FjyA3fjj7-tGoW8sIY3AWad9MfC9dEh0UL9uxeXI9XuWkE5pNPuEaQSJg/exec",
           "icon": "dashboard",
           "color": "green"
+        },
+        {
+          "title": "문제해결형 부트캠프 사업신청서 작성 포털",
+          "desc": "문제해결형 부트캠프 사업신청서를 온라인으로 작성하는 포털입니다.",
+          "url": "https://script.google.com/a/macros/hanyang.ac.kr/s/AKfycbzJTkUCL85CYpOpCFI6n80gOL7U5bUuU39h1R5kdcXEqdOu21D5ughA9jM6poxhM0UO/exec",
+          "icon": "pen",
+          "color": "green"
         }
       ]
     }

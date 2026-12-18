@@ -8,7 +8,7 @@ Firebase 프로젝트 `erica-curriculum`의 `erica-edu-portal` 사이트 → htt
    ```json
    { "title": "페이지 이름", "desc": "한 줄 설명", "url": "https://...", "icon": "survey", "color": "green" }
    ```
-   - `icon`: compass, tree, chip, route, survey, book, count, dashboard, link (없으면 link)
+   - `icon`: compass, tree, chip, route, survey, book, count, dashboard, pen, link (없으면 link)
    - `color`: blue, gold, green, violet
 2. `portal` 폴더에서 배포합니다.
    ```bash

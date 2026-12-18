@@ -73,9 +73,17 @@
           "icon": "dashboard",
           "color": "green",
           "login": true
+        },
+        {
+          "title": "문제해결형 부트캠프 사업신청서 작성 포털",
+          "desc": "문제해결형 부트캠프 사업신청서를 온라인으로 작성하는 포털입니다.",
+          "url": "https://script.google.com/a/macros/hanyang.ac.kr/s/AKfycbzJTkUCL85CYpOpCFI6n80gOL7U5bUuU39h1R5kdcXEqdOu21D5ughA9jM6poxhM0UO/exec",
+          "icon": "pen",
+          "color": "green",
+          "login": true
         }
       ]
     }
   ],
-  "generatedAt": "2026-12-09T04:51:37.295Z"
+  "generatedAt": "2026-12-18T05:00:51.781Z"
 }

@@ -164,7 +164,7 @@
     var c = function (role, label) { return '<span class="chip role-' + role + '"><span class="r">' + label + '</span>부서</span>'; };
     return '<div class="legend" style="margin-top:8px"><span>배정 구분:</span>' + c('주관', '주관') +
       (S.data.user.isAdmin ? '<span class="chip proposed"><span class="r" style="background:var(--orange-600)">추가</span>작성방법 검토</span>' +
-      '<span class="muted">※ 점선(제안) 배정은 관리자 확정 전까지 진행률에서 제외 · 노란 테두리 = 내 부서</span>' : '<span class="muted">· 노란 테두리 = 내 부서 · 협조(자료 요청)는 주관 부서가 부서별 작성에서 메일로 요청합니다</span>') + '</div>';
+      '<span class="muted">※ 점선(제안) 배정은 관리자 확정 전까지 진행률에서 제외 · 노란 테두리 = 내 부서</span>' : '<span class="muted">· 노란 테두리 = 내 부서 · 협조(자료 요청)는 주관 부서가 타부서 협조요청에서 메일로 요청합니다</span>') + '</div>';
   }
 
   /* ═════════════════════ 라우팅 ═════════════════════ */
@@ -174,8 +174,8 @@
     if (!location.hash && window.__START__ && PAGES[window.__START__]) location.hash = '#' + window.__START__;   // 메일 링크(?page=dept)
     var h = (location.hash || '#dashboard').slice(1).split('/');
     S.route = PAGES[h[0]] ? h[0] : 'dashboard';
-    // 작성항목·배정과 관리는 관리자 전용 → TF 담당자는 부서별 작성으로
-    if (((S.route === 'items' && !viewAll()) || (S.route === 'admin' && !S.data.user.isAdmin))) { S.route = 'dept'; S.routeArg = ''; if (location.hash !== '#dept') { location.hash = '#dept'; return; } }
+    // 작성항목·배정과 관리는 관리자 전용 → TF 담당자는 부서별 제출로
+    if (((S.route === 'items' && !viewAll()) || (S.route === 'admin' && !S.data.user.isAdmin))) { S.route = 'submit'; S.routeArg = ''; if (location.hash !== '#submit') { location.hash = '#submit'; return; } }
     S.routeArg = h[1] ? decodeURIComponent(h[1]) : '';
     $all('#tabs a').forEach(function (a) { a.classList.toggle('active', a.dataset.tab === S.route); });
     render();
@@ -225,7 +225,7 @@
       var fix = its.filter(function (it) { return pairStatus(it.id, dp.id) === '보완요청'; }).length;
       var last = d.subs.filter(function (s) { return s.deptId === dp.id && s.status !== '취소'; }).map(function (s) { return s.at; }).sort().pop() || '';
       var p = Math.round(done / its.length * 100);
-      return '<tr><td><a href="#dept/' + esc(dp.id) + '">' + esc(dp.name) + '</a></td><td class="num">' + lead + '</td><td class="num">' + (its.length - lead) +
+      return '<tr><td>' + esc(dp.name) + '</td><td class="num">' + lead + '</td><td class="num">' + (its.length - lead) +
         '</td><td style="min-width:140px"><div class="bar ' + (p === 100 ? 'green' : '') + '"><span style="width:' + p + '%"></span></div><div class="small muted">' + done + ' / ' + its.length + ' 항목</div></td>' +
         '<td class="num">' + (fix ? '<span class="badge red">' + fix + '</span>' : '-') + '</td><td class="small muted nowrap">' + esc(String(last).slice(0, 16)) + '</td></tr>';
     }).join('');
@@ -249,11 +249,11 @@
         (todo.length ? '<p class="small">제출(보완)이 필요한 항목 ' + todo.length + '건</p><div class="chips">' + todo.map(function (it) {
           return '<a class="chip" href="#submit" data-act="goSubmit" data-item="' + esc(it.id) + '" data-dept="' + esc(my) + '">' + esc(it.id) + ' ' + esc(it.title) + ' · ' + stBadge(pairStatus(it.id, my)) + '</a>';
         }).join('') + '</div>' : '<p class="small muted">모든 배정 항목을 제출했습니다.</p>') +
-        '<div style="margin-top:10px"><a class="btn primary sm" href="#dept/' + esc(my) + '">부서 작성 페이지</a></div></div>';
+        '<div style="margin-top:10px"><a class="btn primary sm" href="#dept/' + esc(my) + '">타부서 협조요청</a></div></div>';
     }
 
     return '<div class="page-head"><div><h2>대시보드</h2><p>교육부·KIAT 「첨단산업 인재양성 부트캠프(문제해결형)」 단독형 · 2027.3.1.~2028.2.29. · 국고 9억원</p></div>' +
-      '<a class="btn green" href="#submit">초안 제출하기</a></div>' +
+      '<a class="btn green" href="#submit">부서별 제출하기</a></div>' +
       (cfg.NOTICE ? '<div class="notice">📢 ' + esc(cfg.NOTICE) + '</div>' : '') +
       (!isAdm && !(d.user.deptIds || []).length ? '<div class="notice" style="background:#fff4e5;border-color:#f0b35a">⚠ 로그인한 계정(' + esc(d.user.email || '확인 불가') + ')이 TF 명단에 등록되어 있지 않습니다. <a href="#tf">TF 명단</a>에서 이메일을 등록하면 우리 부서 작성항목이 보입니다.</div>' : '') +
       '<div class="grid g4">' + cards + '</div>' +
@@ -375,7 +375,7 @@
     return chip(a.deptId, a.role, a.state === '제안', extra).replace('title="', 'title="근거: ' + esc(a.basis) + (a.note ? ' / ' + esc(a.note) : '') + '&#10;');
   }
 
-  /* ═════════════════════ 부서별 작성 ═════════════════════ */
+  /* ═════════════════════ 타부서 협조요청 ═════════════════════ */
   PAGES.dept = function () {
     var d = S.data;
     var vd = visibleDepts().map(function (x) { return x.id; });
@@ -384,50 +384,32 @@
     S.deptSel = id;
     var dp = IX.dept[id];
     if (!dp) return '<div class="card empty">부서를 찾을 수 없습니다.</div>';
+    var canAsk = d.user.isAdmin || isMine(id);
     var its = deptItems(id);
-    var tf = d.tf.filter(function (t) { return t.deptId === id && t.status !== '비활성'; });
-    var rowsByRole = { '주관': [] };
-    its.forEach(function (it) {
-      var mine = (IX.assign[it.id] || []).filter(function (a) { return a.deptId === id; });
-      var role = mine.reduce(function (r, a) { return (ROLE_RANK[a.role] || 0) > (ROLE_RANK[r] || 0) ? a.role : r; }, '');
-      rowsByRole[role] = rowsByRole[role] || [];
-      rowsByRole[role].push({ it: it, mine: mine });
-    });
-    var done = its.filter(function (it) { return pairStatus(it.id, id) !== '미제출'; }).length;
     var sentC = d.collabs.filter(function (x) { return x.fromDept === id; });
     var recvC = d.collabs.filter(function (x) { return x.toDept === id; });
-
-    var sec = Object.keys(rowsByRole).map(function (role) {
-      var list = rowsByRole[role];
-      if (!list.length) return '';
-      return '<div class="card"><h3>' + esc(role) + ' 항목 <span class="badge">' + list.length + '</span></h3><div class="table-wrap"><table><thead><tr><th style="width:90px">항목</th><th>작성 범위 (작성방법 기준)</th><th class="num">쪽</th><th>상태</th><th></th></tr></thead><tbody>' +
-        list.map(function (r) {
-          var it = r.it;
-          var whole = r.mine.some(function (a) { return !a.pointId; });
-          var canAsk = d.user.isAdmin || isMine(id);
-          var leadHere = r.mine.some(function (a) { return a.role === '주관'; });
-          var pts = r.mine.filter(function (a) { return a.pointId; }).map(function (a) {
-            var p = (IX.points[it.id] || []).filter(function (x) { return x.id === a.pointId; })[0];
-            return p ? '<li><b>' + esc(p.no) + '</b> ' + esc(p.text) + ' <span class="badge ' + (a.role === '주관' ? '' : 'purple') + '">' + esc(a.role) + '</span>' + (a.state === '제안' ? ' <span class="badge orange">제안</span>' : '') +
-              (a.role === '주관' && canAsk ? ' <button class="btn sm" data-act="reqCollab" data-item="' + esc(it.id) + '" data-point="' + esc(p.id) + '">✉ 협조 요청</button>' : '') + '</li>' : '';
-          }).join('');
-          var s = latestSub(it.id, id);
-          return '<tr><td>' + (d.user.isAdmin ? '<a href="#items/' + esc(it.id) + '"><b>' + esc(it.id) + '</b></a>' : '<b>' + esc(it.id) + '</b>') + '</td><td><b>' + esc(it.title) + '</b>' + (whole ? ' <span class="badge gray">항목 전체</span>' : '') +
-            (pts ? '<ul class="small" style="margin:6px 0 0;padding-left:16px">' + pts + '</ul>' : '') + (it.note ? '<div class="small muted">※ ' + esc(it.note) + '</div>' : '') + '</td>' +
-            '<td class="num">' + (it.kind === '본문' ? esc(it.pages) : '-') + '</td><td class="nowrap">' + stBadge(s ? s.status : '미제출') +
-            (s ? '<div class="small"><a href="' + esc(s.url) + '" target="_blank">v' + esc(s.version) + ' 파일</a></div>' : '') + (s && s.review ? '<div class="small muted">' + esc(s.review) + '</div>' : '') + '</td>' +
-            '<td class="nowrap">' + (canAsk ? '<button class="btn sm ' + (s ? '' : 'green') + '" data-act="goSubmit" data-item="' + esc(it.id) + '" data-dept="' + esc(id) + '">' + (s ? '재제출' : '제출') + '</button>' : '') +
-            (leadHere && canAsk && whole ? '<div style="margin-top:4px"><button class="btn sm" data-act="reqCollab" data-item="' + esc(it.id) + '">✉ 협조 요청</button></div>' : '') + '</td></tr>';
-        }).join('') + '</tbody></table></div></div>';
+    var rows = its.map(function (it) {
+      var mine = (IX.assign[it.id] || []).filter(function (a) { return a.deptId === id && a.role === '주관'; });
+      if (!mine.length) return '';
+      var whole = mine.some(function (a) { return !a.pointId; });
+      var pts = (whole ? (IX.points[it.id] || []) : mine.map(function (a) { return (IX.points[it.id] || []).filter(function (x) { return x.id === a.pointId; })[0]; }).filter(Boolean));
+      var n = sentC.filter(function (x) { return x.itemId === it.id; }).length;
+      var ptHtml = pts.map(function (p) {
+        var k = sentC.filter(function (x) { return x.pointId === p.id; }).length;
+        return '<li><b>' + esc(p.no) + '</b> ' + esc(p.text) + (k ? ' <span class="badge purple">요청 ' + k + '</span>' : '') +
+          (canAsk ? ' <button class="btn sm" data-act="reqCollab" data-item="' + esc(it.id) + '" data-point="' + esc(p.id) + '">✉ 협조 요청</button>' : '') + '</li>';
+      }).join('');
+      return '<tr><td class="nowrap"><b>' + esc(it.id) + '</b></td><td><b>' + esc(it.title) + '</b>' + (whole ? ' <span class="badge gray">항목 전체</span>' : '') +
+        (ptHtml ? '<ul class="small" style="margin:6px 0 0;padding-left:16px">' + ptHtml + '</ul>' : '') + '</td><td class="num">' + (n ? '<span class="badge purple">' + n + '</span>' : '-') + '</td>' +
+        '<td class="nowrap">' + (canAsk ? '<button class="btn sm" data-act="reqCollab" data-item="' + esc(it.id) + '">✉ 항목 전체 요청</button>' : '') + '</td></tr>';
     }).join('');
 
-    return '<div class="page-head"><div><h2>부서별 작성</h2><p>부서를 선택하면 배정된 항목(작성방법 단위)과 제출 상태를 확인하고 바로 제출할 수 있습니다. 작성 중 다른 부서 자료가 필요하면 <b>✉ 협조 요청</b>(메일, 캡처·파일 첨부 가능)을 보내세요. 요청받은 부서에는 작성 항목으로 추가되지 않으며 메일 회신으로 자료를 받습니다.</p></div>' +
+    return '<div class="page-head"><div><h2>타부서 협조요청</h2><p>작성 중 <b>다른 부서의 자료가 필요할 때만</b> 사용합니다. 항목(작성요소)을 골라 ✉ 협조 요청을 보내면 해당 부서 TF 담당자에게 메일이 가고(캡처·파일 첨부 가능), 자료는 메일 회신으로 받습니다. 요청받은 부서의 작성 항목으로는 추가되지 않습니다.</p></div>' +
       '<select id="deptPick" style="width:auto;min-width:220px">' + deptOptions(id) + '</select></div>' +
-      '<div class="grid g3"><div class="card stat"><div class="label">' + esc(dp.name) + '</div><div class="value">' + done + '<small>/ ' + its.length + ' 항목 제출</small></div><div class="bar" style="margin-top:8px"><span style="width:' + (its.length ? done / its.length * 100 : 0) + '%"></span></div><div class="sub">' + esc(dp.type) + (dp.note ? ' · ' + esc(dp.note) : '') + '</div></div>' +
-      '<div class="card" style="grid-column:span 2"><h3>TF 담당자 <a class="btn sm" href="#tf">TF 명단 관리</a></h3>' +
-      (tf.length ? '<div class="chips">' + tf.map(function (t) { return '<span class="chip"><b>' + esc(t.name) + '</b> ' + esc(t.position || '') + ' · ' + esc(t.role) + (t.email ? ' · ' + esc(t.email) : '') + '</span>'; }).join('') + '</div>' : '<p class="muted small">등록된 TF 담당자가 없습니다.</p>') +
-      (dp.folderUrl ? '<p class="small" style="margin:10px 0 0"><a href="' + esc(dp.folderUrl) + '" target="_blank">📁 ' + esc(dp.name) + ' 제출 폴더 열기</a></p>' : '<p class="small muted" style="margin:10px 0 0">첫 제출 시 구글 드라이브에 부서 폴더가 자동 생성됩니다.</p>') + '</div></div>' +
-      (sec || '<div class="card empty">배정된 항목이 없습니다.</div>') +
+      '<div class="grid g3"><div class="card stat"><div class="label">' + esc(dp.name) + ' · 보낸 협조 요청</div><div class="value">' + sentC.length + '<small>건</small></div></div>' +
+      '<div class="card stat"><div class="label">받은 협조 요청</div><div class="value">' + recvC.length + '<small>건</small></div></div>' +
+      '<div class="card stat"><div class="label">작성 주관 항목</div><div class="value">' + its.length + '<small>개</small></div></div></div>' +
+      '<div class="card" style="margin-top:14px"><h3>협조 요청 보내기</h3>' + (rows ? '<div class="table-wrap"><table><thead><tr><th style="width:90px">항목</th><th>작성 범위 (요청할 요소 선택)</th><th class="num">요청</th><th></th></tr></thead><tbody>' + rows + '</tbody></table></div>' : '<p class="muted small">배정된 항목이 없습니다.</p>') + '</div>' +
       (sentC.length ? '<div class="card"><h3>보낸 협조 요청 <span class="badge">' + sentC.length + '</span></h3>' + collabTable(sentC, 'sent') + '</div>' : '') +
       (recvC.length ? '<div class="card"><h3>받은 협조 요청 <span class="badge purple">' + recvC.length + '</span></h3><p class="small muted">메일로도 전달되었습니다. 자료는 메일에 회신해 요청 부서로 보내주세요(포털 제출 불필요).</p>' + collabTable(recvC, 'received') + '</div>' : '');
   };
@@ -435,7 +417,7 @@
     $('#deptPick').onchange = function (e) { S.deptSel = e.target.value; location.hash = '#dept/' + e.target.value; };
   };
 
-  /* ═════════════════════ 초안 제출 ═════════════════════ */
+  /* ═════════════════════ 부서별 제출 ═════════════════════ */
   function ensureForm() {
     var u = S.data.user;
     if (!S.form) {
@@ -454,11 +436,6 @@
     var itemOpts = '<option value="">— 작성항목 선택 —</option>' +
       (assigned.length ? '<optgroup label="우리 부서 배정 항목">' + assigned.map(function (i) { return '<option value="' + esc(i.id) + '"' + (i.id === F.itemId ? ' selected' : '') + '>' + esc(i.id + ' ' + i.title) + '</option>'; }).join('') + '</optgroup>' : '') +
       '<optgroup label="' + (assigned.length ? '기타 항목(배정 외 자료 제공)' : '전체 항목') + '">' + others.map(function (i) { return '<option value="' + esc(i.id) + '"' + (i.id === F.itemId ? ' selected' : '') + '>' + esc(i.id + ' ' + i.title) + '</option>'; }).join('') + '</optgroup>';
-    var pts = F.itemId ? (IX.points[F.itemId] || []) : [];
-    var ptHtml = pts.length ? '<label class="f">해당 작성요소 (선택)</label><div class="card" style="padding:8px 12px;box-shadow:none">' + pts.map(function (p) {
-      var mine = (IX.assign[F.itemId] || []).some(function (a) { return a.pointId === p.id && a.deptId === dept; });
-      return '<label class="check"><input type="checkbox" name="pt" value="' + esc(p.id) + '"' + (F.pointIds.indexOf(p.id) >= 0 ? ' checked' : '') + '><span><b>' + esc(p.no) + '</b> ' + esc(p.text) + (mine ? ' <span class="badge">우리 부서</span>' : '') + '</span></label>';
-    }).join('') + '</div>' : '';
     var prev = F.itemId && dept ? (IX.subs[F.itemId + '|' + dept] || []) : [];
     var fileList = F.files.map(function (f, i) {
       return '<li><span>📄 ' + esc(f.name) + ' <span class="muted small">(' + (f.size / 1048576).toFixed(2) + 'MB)</span></span><button class="btn sm danger" data-act="rmFile" data-i="' + i + '">삭제</button></li>';
@@ -466,13 +443,12 @@
     var it = IX.item[F.itemId];
     var my = d.subs.filter(function (s) { return d.user.email && String(s.email).toLowerCase() === d.user.email; }).sort(function (a, b) { return String(b.at).localeCompare(String(a.at)); });
 
-    return '<div class="page-head"><div><h2>부서별 초안 제출</h2><p>제출 파일은 구글 드라이브 <b>02_부서별 제출 / 부서명</b> 폴더에 <code>[항목ID]_부서_v버전_일시_원본파일명</code> 형식으로 저장됩니다.</p></div></div>' +
+    return '<div class="page-head"><div><h2>부서별 제출</h2><p>제출 파일은 구글 드라이브 <b>02_부서별 제출 / 부서명</b> 폴더에 <code>[항목ID]_부서_v버전_일시_원본파일명</code> 형식으로 저장됩니다.</p></div></div>' +
       '<div class="notice">✍️ 작성양식(붙임3)의 서식을 유지하고, 표·도식은 디자인 없이 제출해 주세요. 마감: <b>' + esc(fmtDate(cfg.DRAFT_DEADLINE)) + ' ' + ddayLabel(dday(cfg.DRAFT_DEADLINE)) + '</b></div>' +
       '<div class="grid g2" style="align-items:start"><div class="card">' +
       '<label class="f">제출 부서 <span class="req">*</span></label><select id="sDept">' + deptOptions(dept, true, '— 부서 선택 —') + '</select>' +
       '<label class="f">작성항목 <span class="req">*</span></label><select id="sItem">' + itemOpts + '</select>' +
       (it ? '<div class="help">' + esc(it.chapter) + (it.kind === '본문' ? ' · 배정 ' + esc(it.pages) + '쪽' : '') + (it.note ? ' · ' + esc(it.note) : '') + '</div>' : '') +
-      ptHtml +
       '<label class="f">제출자 성명 <span class="req">*</span></label><input type="text" id="sName" value="' + esc(F.name) + '" placeholder="홍길동">' +
       '<div class="help">로그인 계정: ' + esc(d.user.email || '(확인 불가)') + '</div>' +
       '<label class="f">메모 (변경사항·확인 요청 등)</label><textarea id="sMemo" placeholder="예) 2-1 시설현황 중 면적은 관재팀 확인 후 보완 예정">' + esc(F.memo) + '</textarea>' +
@@ -492,9 +468,6 @@
     $('#sItem').onchange = function (e) { F.itemId = e.target.value; F.pointIds = []; rerender(); };
     $('#sName').oninput = function (e) { F.name = e.target.value; };
     $('#sMemo').oninput = function (e) { F.memo = e.target.value; };
-    $all('input[name=pt]').forEach(function (c) {
-      c.onchange = function () { F.pointIds = $all('input[name=pt]:checked').map(function (x) { return x.value; }); };
-    });
     var drop = $('#drop'), inp = $('#sFile');
     drop.onclick = function () { inp.click(); };
     inp.onchange = function () { addFiles(inp.files); };

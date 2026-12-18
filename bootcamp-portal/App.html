@@ -32,7 +32,7 @@
     $('#modalTitle').textContent = title; $('#modalBody').innerHTML = html; $('#modal').hidden = false;
     if (onMount) onMount($('#modalBody'));
   }
-  function closeModal() { $('#modal').hidden = true; $('#modalBody').innerHTML = ''; }
+  function closeModal() { $('#modal').hidden = true; $('#modal').classList.remove('wide'); $('#modal .modal').classList.remove('wide'); $('#modalBody').innerHTML = ''; }
   function todayStr() {
     var d = new Date(Date.now() + 9 * 3600 * 1000); // KST
     return d.toISOString().slice(0, 10);
@@ -820,6 +820,22 @@
   }
 
   /* ═════════════════════ 자료실 ═════════════════════ */
+  // 드라이브 파일·문서의 미리보기 주소(없으면 '' → 보기 버튼 숨김)
+  function previewUrl(r) {
+    var u = String(r.url || ''), id = r.fileId || '';
+    var m = u.match(/docs\.google\.com\/(document|spreadsheets|presentation)\/d\/([\w-]+)/);
+    if (m) return 'https://docs.google.com/' + m[1] + '/d/' + m[2] + '/preview';
+    if (!id) { var f = u.match(/drive\.google\.com\/(?:file\/d\/|open\?id=|uc\?id=)([\w-]+)/); id = f ? f[1] : ''; }
+    return id ? 'https://drive.google.com/file/d/' + id + '/preview' : '';
+  }
+  function viewRes(id) {
+    var r = S.data.resources.filter(function (x) { return x.id === id; })[0]; if (!r) return;
+    var pv = previewUrl(r); if (!pv) return;
+    openModal(r.title,
+      '<div class="small muted" style="margin-top:8px">미리보기가 비어 있으면 TF 명단에 등록된 구글 계정으로 로그인했는지 확인하세요. <a href="' + esc(r.url || pv) + '" target="_blank">새 탭에서 열기</a></div>' +
+      '<iframe class="pdf-frame" src="' + esc(pv) + '" allow="autoplay" loading="lazy"></iframe>');
+    $('#modal').classList.add('wide'); $('#modal .modal').classList.add('wide');
+  }
   PAGES.library = function () {
     var d = S.data, isAdmin = d.user.isAdmin;
     var cats = {};
@@ -831,7 +847,7 @@
         return '<div style="padding:10px 0;border-top:1px solid #eef1f5;display:flex;justify-content:space-between;gap:10px"><div><b>' +
           (r.url ? '<a href="' + esc(r.url) + '" target="_blank">' + esc(r.title) + '</a>' : esc(r.title)) + '</b>' +
           (r.desc ? '<div class="small muted">' + esc(r.desc) + '</div>' : '') + (!r.url ? '<div class="small" style="color:var(--orange-600)">파일 등록 예정</div>' : '') + '</div>' +
-          '<div class="nowrap">' + (r.url ? '<a class="btn sm" href="' + esc(r.url) + '" target="_blank">열기</a> ' : '') +
+          '<div class="nowrap">' + (previewUrl(r) ? '<button class="btn sm primary" data-act="viewRes" data-id="' + esc(r.id) + '">👁 바로보기</button> ' : '') + (r.url ? '<a class="btn sm" href="' + esc(r.url) + '" target="_blank">열기</a> ' : '') +
           (isAdmin ? '<button class="btn sm" data-act="editRes" data-id="' + esc(r.id) + '">수정</button>' : '') + '</div></div>';
       }).join('') + '</div>';
     }).join('') + '</div>';
@@ -1047,6 +1063,7 @@
       case 'editTf': editTf(el.dataset.id, el.dataset.dept); break;
       case 'saveTf': var tv = formVals(root); tv.id = root.dataset.id; save('saveTf', tv, 'TF 명단이 저장되었습니다.', el); break;
       case 'editRes': editRes(el.dataset.id); break;
+      case 'viewRes': viewRes(el.dataset.id); break;
       case 'delRes': if (confirm('삭제할까요?')) save('deleteResource', { id: root.dataset.id }, '삭제되었습니다.', el); break;
       case 'saveRes':
         var resv = formVals(root); resv.id = root.dataset.id;

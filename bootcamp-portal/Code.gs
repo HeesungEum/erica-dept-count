@@ -771,6 +771,31 @@ API_.syncLibrary = function (p, user, cfg) {
   return { shared: r.shared, removed: r.removed, shareFailed: r.failed };
 };
 
+/** 관리자: 추진 일정 추가·수정·삭제 (대시보드 D-day 카드와 일정에 반영) */
+API_.saveSchedule = function (p, user) {
+  requireAdmin_(user);
+  var re = /^\d{4}-\d{2}-\d{2}$/;
+  var start = String(p.start || '').trim(), end = String(p.end || '').trim();
+  if (!re.test(start)) throw new Error('시작일을 입력하세요.');
+  if (end && !re.test(end)) throw new Error('종료일 형식이 올바르지 않습니다.');
+  if (end && end < start) throw new Error('종료일이 시작일보다 빠릅니다.');
+  if (!String(p.title || '').trim()) throw new Error('제목을 입력하세요.');
+  var rec = { start: start, end: end, title: String(p.title).trim(), type: p.type || '행사', note: p.note || '' };
+  if (p.id) {
+    if (!Db.update('schedule', 'id', p.id, rec)) throw new Error('일정을 찾을 수 없습니다.');
+  } else {
+    rec.id = newId_('S');
+    Db.insert('schedule', rec);
+  }
+  log_(user, 'schedule.save', rec.title + ' ' + start);
+};
+
+API_.deleteSchedule = function (p, user) {
+  requireAdmin_(user);
+  if (!Db.remove('schedule', 'id', p.id)) throw new Error('일정을 찾을 수 없습니다.');
+  log_(user, 'schedule.delete', p.id);
+};
+
 API_.saveResource = function (p, user, cfg) {
   requireAdmin_(user);
   var rec = { category: p.category || '기타', title: p.title, desc: p.desc || '', url: p.url || '' };

@@ -70,7 +70,7 @@ var SCHEMA = {
   },
   schedule: {
     sheet: '일정',
-    cols: [['start', '시작일'], ['end', '종료일'], ['title', '제목'], ['type', '구분'], ['note', '비고']]
+    cols: [['start', '시작일'], ['end', '종료일'], ['title', '제목'], ['type', '구분'], ['note', '비고'], ['id', 'ID']]
   },
   log: {
     sheet: '로그',

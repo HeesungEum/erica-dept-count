@@ -45,6 +45,7 @@ function setup() {
   addMissingItems_();
   migrateNoCollab_(spreadsheet, props);
   migrateCollabTable_(spreadsheet, props);
+  migrateSchedule_(spreadsheet, props);
   if (fresh) {
     var def = spreadsheet.getSheetByName('Sheet1') || spreadsheet.getSheetByName('시트1');
     if (def) spreadsheet.deleteSheet(def);
@@ -84,7 +85,7 @@ function setup() {
   if (!Db.all('resources').length) seedResources_(me);
   if (!Db.all('schedule').length) {
     Db.insertMany('schedule', SEED.SCHEDULE.map(function (s) {
-      return { start: s[0], end: s[1], title: s[2], type: s[3], note: s[4] };
+      return { start: s[0], end: s[1], title: s[2], type: s[3], note: s[4], id: newId_('S') };
     }));
   }
 
@@ -120,7 +121,7 @@ function seedTf_(me) {
     return {
       id: 'TF' + ('0' + (i + 1)).slice(-2), deptId: t[0], position: t[1], name: t[2], role: t[3],
       email: '', phone: '', duty: t[4], status: '활성', createdBy: 'setup', createdAt: at,
-      note: t[2] === '미정' ? '부서 지정 필요 (변경 기한 12.18)' : ''
+      note: t[2] === '미정' ? '부서 지정 필요 (변경 기한 12.23)' : ''
     };
   }));
 }
@@ -258,4 +259,29 @@ function seedResources_(me) {
     return { id: 'R' + (i + 1), category: r[0], title: r[1], desc: r[2], url: '', fileId: '',
       order: (i + 1) * 10, createdBy: 'setup', createdAt: at };
   }));
+}
+
+
+/** 일정 시트: 행마다 ID를 채우고, TF 참여자 변경 기한을 12/18 → 12/23으로 한 번 변경 */
+function migrateSchedule_(spreadsheet, props) {
+  var sh = spreadsheet.getSheetByName(SCHEMA.schedule.sheet);
+  if (!sh || sh.getLastRow() < 2) return;
+  var width = sh.getLastColumn();
+  var header = sh.getRange(1, 1, 1, width).getValues()[0];
+  var col = function (name) { return header.indexOf(name); };
+  var iId = col('ID'), iStart = col('시작일'), iTitle = col('제목');
+  if (iId < 0 || iStart < 0 || iTitle < 0) return;
+  var rng = sh.getRange(2, 1, sh.getLastRow() - 1, width);
+  var vals = rng.getValues(), changed = false;
+  var doMove = !props.getProperty('MIG_TF_DEADLINE_1223');
+  vals.forEach(function (r) {
+    if (!r[iId] && (r[iTitle] || r[iStart])) { r[iId] = newId_('S'); changed = true; }
+    if (doMove && String(r[iTitle]) === 'TF 참여자 변경 기한') {
+      var d = r[iStart] instanceof Date ? Utilities.formatDate(r[iStart], 'Asia/Seoul', 'yyyy-MM-dd') : String(r[iStart]).slice(0, 10);
+      if (d === '2026-12-18') { r[iStart] = '2026-12-23'; changed = true; }
+    }
+  });
+  if (changed) rng.setValues(vals);
+  props.setProperty('MIG_TF_DEADLINE_1223', '1');
+  Db.clearMemo();
 }

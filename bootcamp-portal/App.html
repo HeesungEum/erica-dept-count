@@ -198,7 +198,8 @@
     var complete = cnt(function (s) { return s === '반영완료' || s === '검토중' || s === '제출완료'; });
     var pct = bodyItems.length ? Math.round(submitted / bodyItems.length * 100) : 0;
 
-    var keyDates = d.schedule.filter(function (s) { return s.type === '마감'; });
+    var sched = schedSorted();
+    var keyDates = sched.filter(function (s) { return s.type === '마감'; });
     var cards = keyDates.slice(0, 4).map(function (s) {
       var n = dday(s.start);
       return '<div class="card stat ' + (n !== null && n < 0 ? 'done' : n !== null && n <= 3 ? 'urgent' : '') + '">' +
@@ -232,7 +233,7 @@
     var isAdm = viewAll();
     var ownPages = bodyItems.reduce(function (m, i) { return m + (i.kind === '본문' ? Number(i.pages || 0) : 0); }, 0);
     var today = todayStr();
-    var tl = d.schedule.map(function (s) {
+    var tl = sched.map(function (s) {
       var end = s.end || s.start;
       var cls = end < today ? 'past' : (s.start <= today && today <= end ? 'today' : '');
       return '<li class="' + cls + '"><span class="d">' + fmtDate(s.start) + (s.end && s.end !== s.start ? '<br>~ ' + fmtDate(s.end) : '') + '</span><span class="m ' + esc(s.type) + '"></span>' +
@@ -836,6 +837,19 @@
       '<iframe class="pdf-frame" src="' + esc(pv) + '" allow="autoplay" loading="lazy"></iframe>');
     $('#modal').classList.add('wide'); $('#modal .modal').classList.add('wide');
   }
+  function schedSorted() {
+    return S.data.schedule.slice().sort(function (a, b) { return String(a.start).slice(0, 10).localeCompare(String(b.start).slice(0, 10)); });
+  }
+  function editSched(id) {
+    var x = S.data.schedule.filter(function (r) { return r.id === id; })[0] || { type: '행사' };
+    openModal(id ? '일정 수정' : '일정 추가',
+      field('시작일', 'start', String(x.start || '').slice(0, 10), true, 'date') + field('종료일 (기간일 때만)', 'end', String(x.end || '').slice(0, 10), false, 'date') +
+      field('제목', 'title', x.title, true) +
+      '<label class="f">구분 <span class="small muted">(마감으로 하면 대시보드 D-day 카드에 표시)</span></label><select name="type">' + ['행사', '회의', '마감', '작업'].map(function (v) { return '<option' + (v === x.type ? ' selected' : '') + '>' + v + '</option>'; }).join('') + '</select>' +
+      field('비고', 'note', x.note) +
+      '<div class="modal-foot">' + (id ? '<button class="btn danger" data-act="delSched">삭제</button>' : '') + '<button class="btn" data-close>취소</button><button class="btn primary" data-act="saveSched">저장</button></div>',
+      function (root) { root.dataset.id = id || ''; });
+  }
   PAGES.library = function () {
     var d = S.data, isAdmin = d.user.isAdmin;
     var cats = {};
@@ -893,6 +907,10 @@
       '<div class="card"><h3>부서 관리 <button class="btn sm" data-act="editDept">+ 부서 추가</button></h3><div class="table-wrap"><table><thead><tr><th>부서명</th><th>약칭</th><th>구분</th><th class="num">배정</th><th></th></tr></thead><tbody>' +
       d.depts.map(function (dp) { return '<tr' + (dp.active === 'N' ? ' style="opacity:.5"' : '') + '><td>' + esc(dp.name) + '</td><td>' + esc(dp.short) + '</td><td class="small">' + esc(dp.type) + '</td><td class="num">' + deptItems(dp.id).length + '</td><td><button class="btn sm" data-act="editDept" data-id="' + esc(dp.id) + '">수정</button></td></tr>'; }).join('') +
       '</tbody></table></div></div></div>' +
+      '<div class="card"><h3>추진 일정 관리 <button class="btn sm" data-act="editSched">+ 일정 추가</button></h3><p class="small muted">구분이 <b>마감</b>인 일정은 대시보드 D-day 카드(최대 4개)에 표시됩니다. 수정 즉시 모든 화면에 반영됩니다.</p>' +
+      '<div class="table-wrap"><table><thead><tr><th>일정</th><th>제목</th><th>구분</th><th></th></tr></thead><tbody>' +
+      schedSorted().map(function (x) { return '<tr><td class="nowrap small">' + esc(fmtDate(x.start)) + (x.end && x.end !== x.start ? ' ~ ' + esc(fmtDate(x.end)) : '') + '</td><td>' + esc(x.title) + '</td><td class="small">' + esc(x.type) + '</td><td><button class="btn sm" data-act="editSched" data-id="' + esc(x.id) + '">수정</button></td></tr>'; }).join('') +
+      '</tbody></table></div></div>' +
       '<div class="card"><h3>증빙총괄담당자 지정</h3><p class="small muted">지정된 계정은 <b>전체 부서의 작성항목·제출·증빙자료를 조회하고 내려받을 수만</b> 있습니다. 부서 지정, 검토, 삭제 등 관리 기능은 사용할 수 없습니다. 저장하면 부서별 제출·증빙·자료실·취합본 폴더의 <b>보기 권한</b>이 구글 드라이브에서 함께 부여됩니다.</p>' +
       '<label class="f">이메일 (쉼표로 구분)</label><textarea id="evEmails" rows="2" placeholder="예) a@hanyang.ac.kr, b@hanyang.ac.kr">' + esc(cfg.EVIDENCE_EMAILS || '') + '</textarea>' +
       '<div style="margin-top:8px"><button class="btn primary" data-act="saveEvM">저장</button></div></div>' +
@@ -1063,6 +1081,9 @@
       case 'editTf': editTf(el.dataset.id, el.dataset.dept); break;
       case 'saveTf': var tv = formVals(root); tv.id = root.dataset.id; save('saveTf', tv, 'TF 명단이 저장되었습니다.', el); break;
       case 'editRes': editRes(el.dataset.id); break;
+      case 'editSched': editSched(el.dataset.id); break;
+      case 'saveSched': var sv = formVals(root); sv.id = root.dataset.id; save('saveSchedule', sv, '일정을 저장했습니다.', el); break;
+      case 'delSched': if (confirm('이 일정을 삭제할까요?')) save('deleteSchedule', { id: root.dataset.id }, '삭제되었습니다.'); break;
       case 'viewRes': viewRes(el.dataset.id); break;
       case 'delRes': if (confirm('삭제할까요?')) save('deleteResource', { id: root.dataset.id }, '삭제되었습니다.', el); break;
       case 'saveRes':

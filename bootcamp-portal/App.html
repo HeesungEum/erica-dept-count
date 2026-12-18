@@ -225,8 +225,7 @@
       var fix = its.filter(function (it) { return pairStatus(it.id, dp.id) === '보완요청'; }).length;
       var last = d.subs.filter(function (s) { return s.deptId === dp.id && s.status !== '취소'; }).map(function (s) { return s.at; }).sort().pop() || '';
       var p = Math.round(done / its.length * 100);
-      return '<tr><td>' + esc(dp.name) + '</td><td class="num">' + lead + '</td><td class="num">' + (its.length - lead) +
-        '</td><td style="min-width:140px"><div class="bar ' + (p === 100 ? 'green' : '') + '"><span style="width:' + p + '%"></span></div><div class="small muted">' + done + ' / ' + its.length + ' 항목</div></td>' +
+      return '<tr><td>' + esc(dp.name) + '</td><td class="num">' + lead + '</td><td style="min-width:160px"><div class="bar ' + (p === 100 ? 'green' : '') + '"><span style="width:' + p + '%"></span></div><div class="small muted">' + done + ' / ' + its.length + ' 항목</div></td>' +
         '<td class="num">' + (fix ? '<span class="badge red">' + fix + '</span>' : '-') + '</td><td class="small muted nowrap">' + esc(String(last).slice(0, 16)) + '</td></tr>';
     }).join('');
 
@@ -236,7 +235,7 @@
     var tl = d.schedule.map(function (s) {
       var end = s.end || s.start;
       var cls = end < today ? 'past' : (s.start <= today && today <= end ? 'today' : '');
-      return '<li class="' + cls + '"><span class="d">' + fmtDate(s.start) + (s.end ? ' ~ ' + fmtDate(s.end) : '') + '</span><span class="m ' + esc(s.type) + '"></span>' +
+      return '<li class="' + cls + '"><span class="d">' + fmtDate(s.start) + (s.end && s.end !== s.start ? '<br>~ ' + fmtDate(s.end) : '') + '</span><span class="m ' + esc(s.type) + '"></span>' +
         '<span><b>' + esc(s.title) + '</b>' + (s.note ? '<div class="small muted">' + esc(s.note) + '</div>' : '') + '</span></li>';
     }).join('');
 
@@ -263,8 +262,8 @@
       (isAdm ? '<div class="card stat"><div class="label">본문 쪽수 배분</div><div class="value">' + total + '<small>/ ' + limit + '쪽</small></div><div class="pagebar" style="margin-top:8px">' + pagebar + '</div></div>'
         : '<div class="card stat"><div class="label">우리 부서 배정 쪽수</div><div class="value">' + ownPages + '<small>쪽</small></div><div class="sub">배정 항목 ' + bodyItems.length + '개 (본문 기준)</div></div>') +
       '</div>' +
-      '<div class="grid g2" style="margin-top:14px;align-items:start"><div>' + myBox +
-      '<div class="card"><h3>부서별 진행 현황</h3><div class="table-wrap"><table><thead><tr><th>부서</th><th class="num">주관</th><th class="num">협조</th><th>제출 진행</th><th class="num">보완</th><th>최근 제출</th></tr></thead><tbody>' + rows + '</tbody></table></div></div></div>' +
+      '<div class="grid g21" style="margin-top:14px;align-items:start"><div>' + myBox +
+      '<div class="card"><h3>부서별 진행 현황</h3><div class="table-wrap"><table><thead><tr><th>부서</th><th class="num">주관</th><th>제출 진행</th><th class="num">보완</th><th>최근 제출</th></tr></thead><tbody>' + rows + '</tbody></table></div></div></div>' +
       '<div class="card"><h3>추진 일정</h3><ul class="timeline">' + tl + '</ul>' +
       (cfg.rootFolderUrl ? '<p class="small" style="margin-top:12px"><a href="' + esc(cfg.submitFolderUrl) + '" target="_blank">📁 부서별 제출 폴더(구글 드라이브)</a></p>' : '') +
       '</div></div>';

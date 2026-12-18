@@ -33,8 +33,18 @@ var SCHEMA = {
   assigns: {
     sheet: '배정',
     cols: [['id', '배정ID'], ['itemId', '항목ID'], ['pointId', '요소ID'], ['deptId', '부서ID'], ['role', '역할'],
-           ['basis', '근거'], ['state', '확정여부'], ['note', '비고'], ['updatedBy', '수정자'], ['updatedAt', '수정일시'],
-           ['request', '협조요청내용'], ['due', '회신기한'], ['reqDept', '요청부서ID'], ['reqBy', '요청자'], ['reqAt', '요청일시'], ['mailed', '메일발송']]
+           ['basis', '근거'], ['state', '확정여부'], ['note', '비고'], ['updatedBy', '수정자'], ['updatedAt', '수정일시']]
+  },
+  collabs: {
+    sheet: '협조요청',
+    cols: [['id', '요청ID'], ['itemId', '항목ID'], ['pointId', '요소ID'], ['fromDept', '요청부서ID'], ['toDept', '협조부서ID'],
+           ['message', '요청내용'], ['due', '회신기한'], ['files', '첨부파일'], ['reqBy', '요청자'], ['reqAt', '요청일시'], ['mailed', '메일발송']]
+  },
+  evi: {
+    sheet: '증빙자료',
+    cols: [['id', '증빙ID'], ['at', '등록일시'], ['chapter', '챕터'], ['itemId', '항목ID'], ['deptId', '부서ID'], ['title', '증빙내용'],
+           ['name', '등록자'], ['email', '등록자이메일'], ['fileName', '파일명'], ['fileId', '파일ID'], ['url', '파일URL'],
+           ['memo', '메모'], ['status', '상태']]
   },
   subs: {
     sheet: '제출',
@@ -116,6 +126,7 @@ var Db = (function () {
   }
 
   function read(table) {
+    if (!ss().getSheetByName(SCHEMA[table].sheet)) return [];   // 새로 추가된 표는 setup() 실행 전까지 빈 것으로 처리
     var sh = sheetOf(table);
     var values = sh.getDataRange().getValues();
     if (values.length < 2) return [];

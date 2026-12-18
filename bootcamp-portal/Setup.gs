@@ -23,6 +23,7 @@ function setup() {
   var resFolder = childFolder_(root, '01_자료실(공고·양식·가이드라인)');
   var subFolder = childFolder_(root, '02_부서별 제출');
   var mergeFolder = childFolder_(root, '03_취합·편집본');
+  var evFolder = childFolder_(root, '04_증빙자료(챕터별)');
 
   // 2) 스프레드시트
   var ssId = props.getProperty('SPREADSHEET_ID');
@@ -42,6 +43,7 @@ function setup() {
     else Db.ensureColumns(spreadsheet, t);
   });
   migrateNoCollab_(spreadsheet, props);
+  migrateCollabTable_(spreadsheet, props);
   if (fresh) {
     var def = spreadsheet.getSheetByName('Sheet1') || spreadsheet.getSheetByName('시트1');
     if (def) spreadsheet.deleteSheet(def);
@@ -61,7 +63,9 @@ function setup() {
     ROOT_FOLDER_ID: [root.getId(), '포털 루트 폴더'],
     RESOURCE_FOLDER_ID: [resFolder.getId(), '자료실 업로드 폴더'],
     SUBMIT_FOLDER_ID: [subFolder.getId(), '부서별 제출 상위 폴더 (하위에 부서명 폴더 자동 생성)'],
-    MERGE_FOLDER_ID: [mergeFolder.getId(), '취합·편집본 폴더']
+    MERGE_FOLDER_ID: [mergeFolder.getId(), '취합·편집본 폴더'],
+    EVIDENCE_FOLDER_ID: [evFolder.getId(), '증빙자료 상위 폴더 (하위에 챕터별 폴더)'],
+    EVIDENCE_EMAILS: ['', '증빙총괄담당자 이메일(쉼표 구분). 전체 조회·내려받기만 가능, 관리 권한 없음']
   };
   var existing = {};
   Db.all('config').forEach(function (r) { existing[r.key] = true; });
@@ -88,6 +92,9 @@ function setup() {
   if (ptSheet) ptSheet.setColumnWidth(4, 520);
   var itSheet = spreadsheet.getSheetByName(SCHEMA.items.sheet);
   if (itSheet) itSheet.setColumnWidth(3, 360);
+
+  // 증빙자료 챕터별 폴더 구조를 미리 만들어 둠
+  chapterList_().forEach(function (ch, i) { childFolder_(evFolder, chapterFolderName_(ch, i)); });
 
   invalidateSnapshot_();
   Logger.log('완료. 스프레드시트: ' + spreadsheet.getUrl());
@@ -152,6 +159,35 @@ function migrateNoCollab_(spreadsheet, props) {
     }
   }
   props.setProperty('MIG_NO_COLLAB', '1');
+  props.setProperty('MIG_COLLAB_TABLE', '1');   // 협조 배정을 모두 지웠으므로 옮길 것이 없음
+}
+
+/** 1회만: 예전에 '배정'에 협조로 저장되던 요청을 '협조요청' 표로 옮기고 배정에서는 삭제 */
+function migrateCollabTable_(spreadsheet, props) {
+  if (props.getProperty('MIG_COLLAB_TABLE')) return;
+  var sh = spreadsheet.getSheetByName(SCHEMA.assigns.sheet);
+  if (sh && sh.getLastRow() > 1) {
+    var vals = sh.getDataRange().getValues();
+    var H = vals[0], ix = function (n) { return H.indexOf(n); };
+    var ri = ix('역할');
+    if (ri >= 0) {
+      var keep = [], moved = [];
+      vals.slice(1).forEach(function (r) {
+        if (String(r[ri]) !== '협조') { keep.push(r); return; }
+        if (ix('협조요청내용') >= 0 && r[ix('협조요청내용')]) {
+          moved.push({ id: newId_('C'), itemId: r[ix('항목ID')], pointId: r[ix('요소ID')], fromDept: r[ix('요청부서ID')], toDept: r[ix('부서ID')],
+            message: r[ix('협조요청내용')], due: r[ix('회신기한')], files: '', reqBy: r[ix('요청자')], reqAt: r[ix('요청일시')], mailed: r[ix('메일발송')] });
+        }
+      });
+      if (keep.length !== vals.length - 1) {
+        sh.getRange(2, 1, sh.getLastRow() - 1, H.length).clearContent();
+        if (keep.length) sh.getRange(2, 1, keep.length, H.length).setValues(keep);
+        if (moved.length) Db.insertMany('collabs', moved);
+        Logger.log('협조 배정 ' + (vals.length - 1 - keep.length) + '건을 협조요청 표로 이동/정리');
+      }
+    }
+  }
+  props.setProperty('MIG_COLLAB_TABLE', '1');
 }
 
 function seedItems_(me) {

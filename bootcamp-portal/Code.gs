@@ -32,7 +32,7 @@ function include(name) {
  * - 포털에서 저장: 즉시 캐시를 다시 만듦
  * - 시트를 직접 고친 경우: 최대 CACHE_SECONDS 뒤 반영, 또는 관리 화면 [캐시 새로고침]
  */
-var SNAP_TABLES_ = ['config', 'depts', 'tf', 'items', 'points', 'assigns', 'subs', 'profs', 'resources', 'schedule'];
+var SNAP_TABLES_ = ['config', 'depts', 'tf', 'items', 'points', 'assigns', 'subs', 'profs', 'resources', 'schedule', 'collabs', 'evi'];
 var CACHE_SECONDS_ = 600;
 var CHUNK_ = 25000; // 글자 수(한글 3바이트 기준 항목당 100KB 한도 이내)
 var SNAP_ = null;
@@ -117,9 +117,11 @@ function currentUser_(cfg) {
   var tf = snapshot_().tf.filter(function (t) {
     return t.status !== '비활성' && String(t.email).toLowerCase() === email && email;
   });
+  var evis = String(cfg.EVIDENCE_EMAILS || '').toLowerCase().split(/[,\s;]+/).filter(String);
   return {
     email: email,
     isAdmin: !!email && admins.indexOf(email) >= 0,
+    isEvidence: !!email && evis.indexOf(email) >= 0,   // 증빙총괄담당자: 전체 조회·내려받기만 가능
     deptIds: tf.map(function (t) { return t.deptId; }).filter(function (v, i, a) { return a.indexOf(v) === i; }),
     name: tf.length ? tf[0].name : ''
   };
@@ -187,28 +189,32 @@ API_.bootstrap = function (p, user, cfg) {
     .forEach(function (k) { publicCfg[k] = cfg[k] || ''; });
   publicCfg.rootFolderUrl = cfg.ROOT_FOLDER_ID ? 'https://drive.google.com/drive/folders/' + cfg.ROOT_FOLDER_ID : '';
   publicCfg.submitFolderUrl = cfg.SUBMIT_FOLDER_ID ? 'https://drive.google.com/drive/folders/' + cfg.SUBMIT_FOLDER_ID : '';
+  if (user.isAdmin || user.isEvidence) {
+    publicCfg.evidenceFolderUrl = cfg.EVIDENCE_FOLDER_ID ? 'https://drive.google.com/drive/folders/' + cfg.EVIDENCE_FOLDER_ID : '';
+  }
   if (user.isAdmin) {
+    publicCfg.EVIDENCE_EMAILS = cfg.EVIDENCE_EMAILS || '';
     publicCfg.ADMIN_EMAILS = cfg.ADMIN_EMAILS;
     var ssId = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
     publicCfg.spreadsheetUrl = ssId ? 'https://docs.google.com/spreadsheets/d/' + ssId + '/edit' : '';
   }
   var tf = snap.tf, profs = snap.profs;
   var items = snap.items, points = snap.points, assigns = snap.assigns, subs = snap.subs;
-  if (!user.isAdmin) {
+  var collabs = snap.collabs, evi = snap.evi;
+  var viewAll = user.isAdmin || user.isEvidence;   // 증빙총괄담당자도 전체 내용 조회 가능(읽기 전용)
+  if (!viewAll) {
     // TF 담당자에게는 자기 부서와 관련된 내용만 내려줌(서버에서 걸러 다른 부서 정보는 전송되지 않음)
     var mine = {}; user.deptIds.forEach(function (id) { mine[id] = true; });
-    assigns = assigns.filter(function (a) {
-      return mine[a.deptId] || (a.role === '협조' && mine[a.reqDept]);   // 내 부서 배정 + 내 부서가 요청한 협조
-    });
+    assigns = assigns.filter(function (a) { return mine[a.deptId]; });
     var ownLevel = {}, ownPoint = {};
     assigns.forEach(function (a) { if (a.pointId) ownPoint[a.pointId] = true; else ownLevel[a.itemId] = true; });
-    items = items.filter(function (it) { return ownLevel[it.id] || assigns.some(function (a) { return a.itemId === it.id; }); });
+    items = items.filter(function (it) { return assigns.some(function (a) { return a.itemId === it.id; }); });
     var itemIds = {}; items.forEach(function (it) { itemIds[it.id] = true; });
     points = points.filter(function (pt) { return itemIds[pt.itemId] && (ownLevel[pt.itemId] || ownPoint[pt.id]); });
-    var asked = {};   // 내가 요청한 협조 부서의 제출 여부는 확인할 수 있게 함
-    assigns.forEach(function (a) { if (a.role === '협조' && mine[a.reqDept]) asked[a.itemId + '|' + a.deptId] = true; });
-    subs = subs.filter(function (s) { return mine[s.deptId] || asked[s.itemId + '|' + s.deptId]; });
+    subs = subs.filter(function (s) { return mine[s.deptId]; });
     tf = tf.filter(function (t) { return mine[t.deptId]; });
+    collabs = collabs.filter(function (x) { return mine[x.fromDept] || mine[x.toDept]; });
+    evi = evi.filter(function (x) { return mine[x.deptId]; });
   }
   if (!user.email) {
     // 계정을 알 수 없는 경우 연락처 비노출
@@ -222,7 +228,7 @@ API_.bootstrap = function (p, user, cfg) {
     config: publicCfg,
     depts: snap.depts.map(function (d) {
       var c = {}; for (var k in d) c[k] = d[k];
-      var own = user.isAdmin || user.deptIds.indexOf(d.id) >= 0;
+      var own = viewAll || user.deptIds.indexOf(d.id) >= 0;
       c.folderUrl = own && d.folderId ? 'https://drive.google.com/drive/folders/' + d.folderId : '';
       if (!own) c.folderId = '';
       c.hasMail = !!mailable[d.id];
@@ -233,6 +239,8 @@ API_.bootstrap = function (p, user, cfg) {
     points: points,
     assigns: assigns,
     subs: subs,
+    collabs: collabs,
+    evi: evi,
     profs: profs,
     resources: snap.resources,
     schedule: snap.schedule,
@@ -327,6 +335,119 @@ API_.withdrawSubmission = function (p, user) {
   log_(user, 'withdraw', s.id);
 };
 
+/* ───────────────────────── 증빙자료 ───────────────────────── */
+
+/** 항목 순서대로의 챕터 목록 */
+function chapterList_() {
+  var seen = {}, out = [];
+  Db.all('items').sort(function (a, b) { return Number(a.order) - Number(b.order); }).forEach(function (it) {
+    if (it.chapter && !seen[it.chapter]) { seen[it.chapter] = 1; out.push(it.chapter); }
+  });
+  return out;
+}
+
+function chapterFolderName_(chapter, idx) {
+  return ('0' + (idx + 1)).slice(-2) + '_' + safeName_(chapter).slice(0, 60);
+}
+
+function chapterFolder_(cfg, chapter) {
+  var idx = chapterList_().indexOf(chapter);
+  var parent = DriveApp.getFolderById(cfg.EVIDENCE_FOLDER_ID);
+  return childFolder_(parent, chapterFolderName_(chapter, idx < 0 ? 98 : idx));
+}
+
+/**
+ * 챕터별 증빙자료 업로드.
+ * 저장 위치: 04_증빙자료(챕터별) / NN_{챕터} / [증빙]_{항목ID|공통}_{부서약칭}_{yyyyMMdd-HHmm}_{원본파일명}
+ * payload: { deptId, chapter, itemId?, title, memo?, name, files:[{name,mimeType,data}] }
+ */
+API_.submitEvidence = function (p, user, cfg) {
+  requireDomain_(user, cfg);
+  if (!cfg.EVIDENCE_FOLDER_ID) throw new Error('증빙자료 폴더가 없습니다. Apps Script 편집기에서 setup()을 다시 실행하세요.');
+  var dept = Db.all('depts').filter(function (d) { return d.id === p.deptId; })[0];
+  if (!dept) throw new Error('부서를 선택하세요.');
+  if (!canActForDept_(user, cfg, dept.id)) throw new Error(dept.name + ' TF 명단에 등록된 계정만 등록할 수 있습니다.');
+  var chapters = chapterList_();
+  if (chapters.indexOf(p.chapter) < 0) throw new Error('챕터를 선택하세요.');
+  var items = Db.all('items');
+  var item = null;
+  if (p.itemId) {
+    item = items.filter(function (i) { return i.id === p.itemId && i.chapter === p.chapter; })[0];
+    if (!item) throw new Error('선택한 챕터에 없는 항목입니다.');
+  }
+  if (!user.isAdmin) {
+    // 우리 부서에 배정된 항목이 있는 챕터에만 등록
+    var mineIds = {};
+    Db.all('assigns').forEach(function (a) { if (a.deptId === dept.id) mineIds[a.itemId] = true; });
+    var ok = items.some(function (i) { return i.chapter === p.chapter && mineIds[i.id]; });
+    if (!ok) throw new Error('우리 부서에 배정된 항목이 없는 챕터입니다.');
+  }
+  if (!String(p.title || '').trim()) throw new Error('증빙 내용(무엇에 대한 증빙인지)을 입력하세요.');
+  if (!String(p.name || '').trim()) throw new Error('등록자 성명을 입력하세요.');
+  if (!p.files || !p.files.length) throw new Error('첨부 파일이 없습니다.');
+
+  var maxBytes = (Number(cfg.MAX_UPLOAD_MB) || 40) * 1024 * 1024;
+  var folder = chapterFolder_(cfg, p.chapter);
+  var stamp = Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyyMMdd-HHmm');
+  var at = nowStr_(), saved = [];
+  p.files.forEach(function (f) {
+    var bytes = Utilities.base64Decode(f.data);
+    if (bytes.length > maxBytes) throw new Error(f.name + ': 파일이 너무 큽니다(최대 ' + cfg.MAX_UPLOAD_MB + 'MB).');
+    var fname = '[증빙]_' + (item ? item.id : '공통') + '_' + safeName_(dept.short || dept.name) + '_' + stamp + '_' + safeName_(f.name);
+    var file = folder.createFile(Utilities.newBlob(bytes, f.mimeType || 'application/octet-stream', fname));
+    file.setDescription('챕터: ' + p.chapter + (item ? '\n항목: ' + item.id + ' ' + item.title : '') + '\n증빙: ' + p.title + '\n등록: ' + p.name + ' (' + user.email + ') / ' + dept.name + '\n메모: ' + (p.memo || ''));
+    var row = {
+      id: newId_('E'), at: at, chapter: p.chapter, itemId: item ? item.id : '', deptId: dept.id, title: String(p.title).trim(),
+      name: String(p.name).trim(), email: user.email, fileName: fname, fileId: file.getId(), url: file.getUrl(), memo: p.memo || '', status: '등록'
+    };
+    Db.insert('evi', row);
+    saved.push(row);
+  });
+  log_(user, 'evidence.submit', dept.name + ' / ' + p.chapter + (item ? ' / ' + item.id : '') + ' (' + saved.length + '개)');
+  return { saved: saved, folderUrl: folder.getUrl() };
+};
+
+API_.withdrawEvidence = function (p, user) {
+  var e = Db.all('evi').filter(function (x) { return x.id === p.id; })[0];
+  if (!e) throw new Error('증빙 건을 찾을 수 없습니다.');
+  if (!user.isAdmin && String(e.email).toLowerCase() !== user.email && user.deptIds.indexOf(e.deptId) < 0) {
+    throw new Error('등록한 부서 또는 관리자만 삭제할 수 있습니다.');
+  }
+  try { DriveApp.getFileById(e.fileId).setTrashed(true); } catch (x) { /* 이미 삭제 */ }
+  Db.update('evi', 'id', e.id, { status: '취소' });
+  log_(user, 'evidence.withdraw', e.id);
+};
+
+/**
+ * 증빙총괄담당자 지정(관리자 전용).
+ * 지정된 사람은 전체 내용 조회·다운로드만 가능하며(부서 지정·검토·삭제 등 관리 불가),
+ * 부서별 제출 폴더·증빙 폴더·자료실·취합본 폴더의 '보기' 권한이 구글 드라이브에서 함께 부여됩니다.
+ */
+API_.saveEvidenceManagers = function (p, user, cfg) {
+  requireAdmin_(user);
+  var list = String(p.emails || '').toLowerCase().split(/[,\s;]+/).filter(String);
+  var bad = list.filter(function (e) { return !isEmail_(e); });
+  if (bad.length) throw new Error('이메일 형식을 확인하세요: ' + bad.join(', '));
+  list = list.filter(function (v, i, a) { return a.indexOf(v) === i; });
+  var before = String(cfg.EVIDENCE_EMAILS || '').toLowerCase().split(/[,\s;]+/).filter(String);
+  var value = list.join(', ');
+  if (!Db.update('config', 'key', 'EVIDENCE_EMAILS', { value: value })) {
+    Db.insert('config', { key: 'EVIDENCE_EMAILS', value: value, note: '증빙총괄담당자 이메일(쉼표 구분). 전체 조회·내려받기만 가능, 관리 권한 없음' });
+  }
+  var folders = ['SUBMIT_FOLDER_ID', 'EVIDENCE_FOLDER_ID', 'RESOURCE_FOLDER_ID', 'MERGE_FOLDER_ID'].map(function (k) { return cfg[k]; }).filter(String);
+  var failed = [];
+  var adds = list.filter(function (e) { return before.indexOf(e) < 0; });
+  var removes = before.filter(function (e) { return list.indexOf(e) < 0; });
+  folders.forEach(function (fid) {
+    var f;
+    try { f = DriveApp.getFolderById(fid); } catch (e) { return; }
+    adds.forEach(function (e) { try { f.addViewer(e); } catch (x) { if (failed.indexOf(e) < 0) failed.push(e); } });
+    removes.forEach(function (e) { try { f.removeViewer(e); } catch (x) { /* 이미 없음 */ } });
+  });
+  log_(user, 'evidence.managers', value);
+  return { emails: list, shareFailed: failed };
+};
+
 /* ───────────────────────── TF 명단 ───────────────────────── */
 
 function canEditTf_(user, cfg, deptId) {
@@ -386,7 +507,7 @@ API_.saveProf = function (p, user) {
 API_.saveAssign = function (p, user) {
   requireAdmin_(user);
   var rec = {
-    itemId: p.itemId, pointId: p.pointId || '', deptId: p.deptId, role: p.role === '협조' ? '협조' : '주관',
+    itemId: p.itemId, pointId: p.pointId || '', deptId: p.deptId, role: '주관',
     basis: p.basis || '관리자 지정', state: p.state || '확정', note: p.note || '',
     updatedBy: user.email, updatedAt: nowStr_()
   };
@@ -400,15 +521,9 @@ API_.saveAssign = function (p, user) {
 };
 
 API_.deleteAssign = function (p, user) {
-  var a = Db.all('assigns').filter(function (x) { return x.id === p.id; })[0];
-  if (!a) throw new Error('대상을 찾을 수 없습니다.');
-  if (!user.isAdmin) {
-    // 주관 부서는 자기가 요청한 협조만 취소할 수 있음
-    var okReq = a.role === '협조' && (String(a.reqBy).toLowerCase() === user.email || user.deptIds.indexOf(a.reqDept) >= 0);
-    if (!okReq) throw new Error('관리자 또는 협조를 요청한 부서만 삭제할 수 있습니다.');
-  }
+  requireAdmin_(user);
   Db.remove('assigns', 'id', p.id);
-  log_(user, 'assign.delete', p.id + ' ' + a.itemId + ' ' + a.deptId + ' ' + a.role);
+  log_(user, 'assign.delete', p.id);
 };
 
 function isEmail_(s) { return /^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(String(s || '').trim()); }
@@ -419,10 +534,13 @@ function escHtml_(s) {
   });
 }
 
+var MAIL_ATTACH_MAX_MB_ = 15;
+
 /**
- * 협조 요청: 주관 부서(또는 관리자)가 작성 중 다른 부서의 자료가 필요할 때 지정.
- * 지정과 동시에 상대 부서 TF 담당자에게 메일을 보냅니다. (요청 내용 필수)
- * payload: { itemId, pointId?, deptIds[], message, due?, fromDept? }
+ * 협조 요청: 주관 부서(또는 관리자)가 작성 중 다른 부서의 자료가 필요할 때 보냅니다.
+ * - 상대 부서 TF 담당자(이메일 등록자)에게 메일 발송(캡처·파일 첨부 가능). 회신은 요청자에게 전달됩니다.
+ * - 상대 부서의 작성 항목(아젠다)으로는 추가되지 않습니다. 받은 자료는 주관 부서가 최종 제출본에 포함합니다.
+ * payload: { itemId, pointId?, deptIds[], message, due?, fromDept?, files?:[{name,mimeType,data}] }
  */
 API_.requestCollab = function (p, user, cfg) {
   requireDomain_(user, cfg);
@@ -438,17 +556,28 @@ API_.requestCollab = function (p, user, cfg) {
   var targets = (p.deptIds || (p.deptId ? [p.deptId] : [])).filter(function (v, i, a) { return v && a.indexOf(v) === i; });
   if (!targets.length) throw new Error('협조를 요청할 부서를 선택하세요.');
 
-  var allAssigns = Db.all('assigns').filter(function (a) { return a.itemId === item.id; });
   var fromDept = '';
   if (user.isAdmin) {
     fromDept = p.fromDept || '';
   } else {
-    var lead = allAssigns.filter(function (a) {
-      return a.role === '주관' && user.deptIds.indexOf(a.deptId) >= 0 && (!a.pointId || a.pointId === (p.pointId || ''));
+    var lead = Db.all('assigns').filter(function (a) {
+      return a.itemId === item.id && a.role === '주관' && user.deptIds.indexOf(a.deptId) >= 0 && (!a.pointId || a.pointId === (p.pointId || ''));
     })[0];
     if (!lead) throw new Error('해당 항목(작성요소)의 주관 부서 TF 담당자만 협조를 요청할 수 있습니다.');
     fromDept = lead.deptId;
   }
+  // 첨부(캡처 이미지·파일)
+  var blobs = [], names = [], total = 0;
+  (p.files || []).forEach(function (f) {
+    var bytes = Utilities.base64Decode(f.data || '');
+    total += bytes.length;
+    if (total > MAIL_ATTACH_MAX_MB_ * 1024 * 1024) throw new Error('첨부 파일 합계가 ' + MAIL_ATTACH_MAX_MB_ + 'MB를 넘습니다. 용량을 줄여 주세요.');
+    var nm = safeName_(f.name || ('첨부' + (blobs.length + 1)));
+    blobs.push(Utilities.newBlob(bytes, f.mimeType || 'application/octet-stream', nm));
+    names.push(nm);
+  });
+  if (blobs.length > 10) throw new Error('첨부는 10개까지 가능합니다.');
+
   var depts = Db.all('depts');
   var deptById = {}; depts.forEach(function (d) { deptById[d.id] = d; });
   var tfAll = Db.all('tf');
@@ -457,55 +586,57 @@ API_.requestCollab = function (p, user, cfg) {
     var dept = deptById[did];
     if (!dept) throw new Error('부서를 찾을 수 없습니다: ' + did);
     if (did === fromDept) throw new Error('자기 부서에는 협조를 요청할 수 없습니다.');
-    var rec = {
-      itemId: item.id, pointId: p.pointId || '', deptId: did, role: '협조', basis: '협조 요청', state: '확정',
-      note: '', updatedBy: user.email, updatedAt: nowStr_(),
-      request: message, due: p.due || '', reqDept: fromDept, reqBy: user.email, reqAt: nowStr_(), mailed: ''
-    };
-    var dup = allAssigns.filter(function (a) { return a.deptId === did && a.role === '협조' && a.pointId === rec.pointId; })[0];
-    if (dup) { rec.id = dup.id; Db.update('assigns', 'id', dup.id, rec); }
-    else { rec.id = newId_('A'); Db.insert('assigns', rec); }
-
-    var mail = sendCollabMail_(cfg, user, dept, deptById[fromDept], item, point, message, p.due, tfAll);
-    Db.update('assigns', 'id', rec.id, { mailed: mail.status });
+    var mail = sendCollabMail_(cfg, user, dept, deptById[fromDept], item, point, message, p.due, tfAll, blobs);
+    Db.insert('collabs', {
+      id: newId_('C'), itemId: item.id, pointId: p.pointId || '', fromDept: fromDept, toDept: did, message: message,
+      due: p.due || '', files: names.join(', '), reqBy: user.email, reqAt: nowStr_(), mailed: mail.status
+    });
     results.push({ deptId: did, dept: dept.name, status: mail.status, to: mail.to });
-    log_(user, 'collab.request', item.id + (p.pointId ? ' ' + p.pointId : '') + ' → ' + dept.name + ' [' + mail.status + ']');
+    log_(user, 'collab.request', item.id + (p.pointId ? ' ' + p.pointId : '') + ' → ' + dept.name + ' [' + mail.status + '] 첨부 ' + names.length);
   });
   return { requested: results };
 };
 
-function sendCollabMail_(cfg, user, dept, fromDept, item, point, message, due, tfAll) {
+API_.deleteCollab = function (p, user) {
+  var x = Db.all('collabs').filter(function (r) { return r.id === p.id; })[0];
+  if (!x) throw new Error('대상을 찾을 수 없습니다.');
+  if (!user.isAdmin && String(x.reqBy).toLowerCase() !== user.email && user.deptIds.indexOf(x.fromDept) < 0) {
+    throw new Error('관리자 또는 요청한 부서만 삭제할 수 있습니다.');
+  }
+  Db.remove('collabs', 'id', p.id);
+  log_(user, 'collab.delete', p.id);
+};
+
+function sendCollabMail_(cfg, user, dept, fromDept, item, point, message, due, tfAll, blobs) {
   var to = tfAll.filter(function (t) { return t.deptId === dept.id && t.status !== '비활성' && isEmail_(t.email); })
     .map(function (t) { return String(t.email).trim(); })
     .filter(function (v, i, a) { return a.indexOf(v) === i; });
   if (!to.length) return { status: '수신자 없음', to: [] };
   var fromName = fromDept ? fromDept.name : '관리자';
-  var url = '';
-  try { url = ScriptApp.getService().getUrl(); } catch (e) { url = ''; }
-  var link = url ? url + (url.indexOf('?') < 0 ? '?' : '&') + 'page=dept' : '';
   var title = item.id + ' ' + item.title;
   var scope = point ? ('작성요소 ' + point.no + ' — ' + point.text) : '(항목 전체)';
   var subject = '[' + (cfg.PORTAL_TITLE || '사업신청서 작성 포털') + '] 협조 요청 — ' + title + ' (' + fromName + ')';
   var dueTxt = due ? String(due).slice(0, 10) : '';
+  var nAtt = blobs ? blobs.length : 0;
   var text = dept.name + ' TF 담당자님,\n\n' + fromName + '에서 사업신청서 작성 중 아래와 같이 협조(자료 제공)를 요청했습니다.\n\n' +
     '■ 작성항목: ' + title + '\n■ 작성 범위: ' + scope + '\n■ 요청 부서: ' + fromName + ' (' + user.email + ')\n' +
-    (dueTxt ? '■ 회신 기한: ' + dueTxt + '\n' : '') + '\n■ 필요한 자료 / 요청 내용\n' + message + '\n\n' +
-    '아래의 포털 부서별 작성하기를 통해 자료를 제출해주세요.\n' + (link ? link + '\n' : '') +
-    '\n※ 문의는 이 메일에 회신하시면 요청 부서(' + user.email + ')로 전달됩니다.';
+    (dueTxt ? '■ 회신 기한: ' + dueTxt + '\n' : '') + (nAtt ? '■ 첨부: ' + nAtt + '개 (필요 부분 캡처·파일)\n' : '') +
+    '\n■ 필요한 자료 / 요청 내용\n' + message + '\n\n' +
+    '이 메일에 회신하여 자료를 보내주세요. 회신은 요청 부서(' + user.email + ')로 전달되며, 포털에 별도로 제출하실 필요는 없습니다.';
   var html = '<div style="font-family:Malgun Gothic,Apple SD Gothic Neo,sans-serif;font-size:14px;line-height:1.6;color:#222">' +
     '<p>' + escHtml_(dept.name) + ' TF 담당자님,</p><p><b>' + escHtml_(fromName) + '</b>에서 사업신청서 작성 중 아래와 같이 협조(자료 제공)를 요청했습니다.</p>' +
     '<table style="border-collapse:collapse;font-size:14px">' +
     '<tr><td style="padding:4px 12px 4px 0;color:#666">작성항목</td><td><b>' + escHtml_(title) + '</b></td></tr>' +
     '<tr><td style="padding:4px 12px 4px 0;color:#666">작성 범위</td><td>' + escHtml_(scope) + '</td></tr>' +
     '<tr><td style="padding:4px 12px 4px 0;color:#666">요청 부서</td><td>' + escHtml_(fromName) + ' (' + escHtml_(user.email) + ')</td></tr>' +
-    (dueTxt ? '<tr><td style="padding:4px 12px 4px 0;color:#666">회신 기한</td><td><b>' + escHtml_(dueTxt) + '</b></td></tr>' : '') + '</table>' +
+    (dueTxt ? '<tr><td style="padding:4px 12px 4px 0;color:#666">회신 기한</td><td><b>' + escHtml_(dueTxt) + '</b></td></tr>' : '') +
+    (nAtt ? '<tr><td style="padding:4px 12px 4px 0;color:#666">첨부</td><td>' + nAtt + '개 (필요 부분 캡처·파일)</td></tr>' : '') + '</table>' +
     '<p style="margin:14px 0 4px;color:#666">필요한 자료 / 요청 내용</p>' +
     '<div style="border-left:4px solid #1a5296;background:#f3f7fc;padding:10px 14px;white-space:pre-wrap">' + escHtml_(message) + '</div>' +
-    '<p>아래의 <b>포털 부서별 작성하기</b>를 통해 자료를 제출해주세요.</p>' +
-    (link ? '<p><a href="' + escHtml_(link) + '" style="background:#0f3160;color:#fff;padding:8px 16px;border-radius:6px;text-decoration:none">포털 부서별 작성하기 열기</a></p>' : '') +
-    '<p style="color:#888;font-size:12px">이 메일에 회신하면 요청 부서(' + escHtml_(user.email) + ')로 전달됩니다.</p></div>';
+    '<p><b>이 메일에 회신</b>하여 자료를 보내주세요. 회신은 요청 부서(' + escHtml_(user.email) + ')로 전달되며, 포털에 별도로 제출하실 필요는 없습니다.</p></div>';
   try {
     var opt = { to: to.join(','), subject: subject, body: text, htmlBody: html, name: '부트캠프 사업신청서 포털' };
+    if (nAtt) opt.attachments = blobs;
     if (isEmail_(user.email)) { opt.replyTo = user.email; opt.cc = user.email; }
     MailApp.sendEmail(opt);
     return { status: '발송', to: to };

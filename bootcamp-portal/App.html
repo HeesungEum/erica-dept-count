@@ -255,7 +255,7 @@
     return '<div class="page-head"><div><h2>대시보드</h2><p>교육부·KIAT 「첨단산업 인재양성 부트캠프(문제해결형)」 단독형 · 2027.3.1.~2028.2.29. · 국고 9억원</p></div>' +
       '<a class="btn green" href="#submit">부서별 제출하기</a></div>' +
       (cfg.NOTICE ? '<div class="notice">📢 ' + esc(cfg.NOTICE) + '</div>' : '') +
-      (!isAdm && !(d.user.deptIds || []).length ? '<div class="notice" style="background:#fff4e5;border-color:#f0b35a">⚠ 로그인한 계정(' + esc(d.user.email || '확인 불가') + ')이 TF 명단에 등록되어 있지 않습니다. <a href="#tf">TF 명단</a>에서 이메일을 등록하면 우리 부서 작성항목이 보입니다.</div>' : '') +
+      (!isAdm && !(d.user.deptIds || []).length ? '<div class="notice" style="background:#fff4e5;border-color:#f0b35a">⚠ 로그인한 계정(' + esc(d.user.email || '확인 불가') + ')이 TF 명단에 등록되어 있지 않습니다. TF 명단에 등록되면 우리 부서 작성항목이 보입니다. 관리자에게 TF 등록을 요청하세요.</div>' : '') +
       '<div class="grid g4">' + cards + '</div>' +
       '<div class="grid g3" style="margin-top:14px">' +
       '<div class="card stat"><div class="label">' + (isAdm ? '작성항목 제출률' : '우리 부서 제출률') + '</div><div class="value">' + pct + '<small>%</small></div><div class="bar" style="margin-top:8px"><span style="width:' + pct + '%"></span></div><div class="sub">' + submitted + ' / ' + bodyItems.length + ' 항목 (일부제출 포함)</div></div>' +
@@ -744,8 +744,8 @@
   /* ═════════════════════ TF 명단 ═════════════════════ */
   PAGES.tf = function () {
     var d = S.data, u = d.user;
-    var html = '<div class="page-head"><div><h2>TF 명단</h2><p>' + (u.isAdmin ? '부서별 TF 참여자입니다.' : '우리 부서 TF 참여자입니다.') + ' 각 부서는 판단에 따라 TF를 추가·변경할 수 있습니다(해당 부서 TF 또는 관리자). TF 참여자 변경 기한: 12.18.(금)<br>이메일을 등록한 TF는 다른 부서의 <b>협조 요청 메일</b>을 받습니다.</p></div>' +
-      '<button class="btn primary" data-act="editTf">+ TF 추가</button></div>';
+    var html = '<div class="page-head"><div><h2>TF 명단</h2><p>' + (u.isAdmin ? '부서별 TF 참여자입니다.' : '우리 부서 TF 참여자입니다.') + ' TF 추가는 관리자만 할 수 있으며, 기존 TF 정보 수정은 해당 부서 TF 또는 관리자가 할 수 있습니다. TF 추가·변경이 필요하면 관리자에게 요청하세요.<br>이메일을 등록한 TF는 다른 부서의 <b>협조 요청 메일</b>을 받습니다.</p></div>' +
+      (u.isAdmin ? '<button class="btn primary" data-act="editTf">+ TF 추가</button>' : '') + '</div>';
     var total = d.tf.filter(function (t) { return t.status !== '비활성'; });
     var undecided = total.filter(function (t) { return t.name === '미정'; }).length;
     html += '<div class="grid g3"><div class="card stat"><div class="label">TF 인원</div><div class="value">' + total.length + '<small>명</small></div></div>' +
@@ -758,13 +758,13 @@
       list.sort(function (a, b) { return (roleOrder[a.role] == null ? 9 : roleOrder[a.role]) - (roleOrder[b.role] == null ? 9 : roleOrder[b.role]); });
       var mine = u.isAdmin || (u.deptIds || []).indexOf(dp.id) >= 0;
       if (!list.length) {
-        html += '<tr><td><b>' + esc(dp.name) + '</b></td><td colspan="6" class="muted small">등록된 TF 없음</td><td><button class="btn sm" data-act="editTf" data-dept="' + esc(dp.id) + '">+ 추가</button></td></tr>';
+        html += '<tr><td><b>' + esc(dp.name) + '</b></td><td colspan="6" class="muted small">등록된 TF 없음</td><td>' + (u.isAdmin ? '<button class="btn sm" data-act="editTf" data-dept="' + esc(dp.id) + '">+ 추가</button>' : '') + '</td></tr>';
         return;
       }
       list.forEach(function (t, i) {
-        html += '<tr' + (t.status === '비활성' ? ' style="opacity:.45"' : '') + '>' + (i === 0 ? '<td rowspan="' + list.length + '"><b>' + esc(dp.name) + '</b><div><button class="btn sm" style="margin-top:6px" data-act="editTf" data-dept="' + esc(dp.id) + '">+ 추가</button></div></td>' : '') +
+        html += '<tr' + (t.status === '비활성' ? ' style="opacity:.45"' : '') + '>' + (i === 0 ? '<td rowspan="' + list.length + '"><b>' + esc(dp.name) + '</b>' + (u.isAdmin ? '<div><button class="btn sm" style="margin-top:6px" data-act="editTf" data-dept="' + esc(dp.id) + '">+ 추가</button></div>' : '') + '</td>' : '') +
           '<td>' + (t.name === '미정' ? '<span class="badge orange">미정</span>' : '<b>' + esc(t.name) + '</b>') + (t.status === '비활성' ? ' <span class="badge gray">비활성</span>' : '') + '</td><td>' + esc(t.position) + '</td><td>' + esc(t.role) + '</td><td class="small">' + esc(t.duty) + '</td><td class="small">' + esc(t.email) + '</td><td class="small nowrap">' + esc(t.phone) + '</td>' +
-          '<td>' + (mine || !t.email ? '<button class="btn sm" data-act="editTf" data-id="' + esc(t.id) + '">수정</button>' : '') + '</td></tr>';
+          '<td>' + (mine ? '<button class="btn sm" data-act="editTf" data-id="' + esc(t.id) + '">수정</button>' : '') + '</td></tr>';
       });
     });
     return html + '</tbody></table></div>';

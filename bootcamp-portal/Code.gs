@@ -454,12 +454,9 @@ API_.saveEvidenceManagers = function (p, user, cfg) {
 
 /* ───────────────────────── TF 명단 ───────────────────────── */
 
-function canEditTf_(user, cfg, deptId) {
-  if (user.isAdmin) return true;
-  if (user.deptIds.indexOf(deptId) >= 0) return true;
-  // 해당 부서에 이메일이 등록된 TF가 아직 없으면 첫 등록 허용(부서 자체 판단으로 지정)
-  var registered = Db.all('tf').filter(function (t) { return t.deptId === deptId && t.email && t.status !== '비활성'; });
-  return registered.length === 0;
+// TF 추가는 관리자 전용. 기존 TF 정보 수정은 관리자 또는 해당 부서 TF만 가능.
+function canEditTf_(user, deptId) {
+  return !!user.isAdmin || user.deptIds.indexOf(deptId) >= 0;
 }
 
 API_.saveTf = function (p, user, cfg) {
@@ -474,11 +471,13 @@ API_.saveTf = function (p, user, cfg) {
   if (p.id) {
     var cur = Db.all('tf').filter(function (t) { return t.id === p.id; })[0];
     if (!cur) throw new Error('대상을 찾을 수 없습니다.');
-    if (!canEditTf_(user, cfg, cur.deptId) || !canEditTf_(user, cfg, rec.deptId)) throw new Error('해당 부서 TF 또는 관리자만 수정할 수 있습니다.');
+    if (!canEditTf_(user, cur.deptId)) throw new Error('해당 부서 TF 또는 관리자만 수정할 수 있습니다.');
+    // 부서 이동·소속 변경은 관리자만
+    if (!user.isAdmin && rec.deptId !== cur.deptId) throw new Error('소속 부서 변경은 관리자만 할 수 있습니다.');
     Db.update('tf', 'id', p.id, rec);
     log_(user, 'tf.update', p.id + ' ' + rec.name);
   } else {
-    if (!canEditTf_(user, cfg, rec.deptId)) throw new Error('해당 부서 TF 또는 관리자만 추가할 수 있습니다.');
+    if (!user.isAdmin) throw new Error('TF 명단 추가는 관리자만 할 수 있습니다. 추가가 필요하면 관리자(IC-PBL교수학습센터·교육전략기획팀)에 요청하세요.');
     rec.id = newId_('TF');
     rec.createdBy = user.email;
     rec.createdAt = nowStr_();

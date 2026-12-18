@@ -787,7 +787,7 @@
     var d = S.data, isAdmin = d.user.isAdmin;
     var cats = {};
     d.resources.slice().sort(function (a, b) { return Number(a.order) - Number(b.order); }).forEach(function (r) { (cats[r.category] = cats[r.category] || []).push(r); });
-    var html = '<div class="page-head"><div><h2>자료실</h2><p>공고문, 사업계획서 양식, 사업설명회·작성 가이드라인, 회의자료를 한곳에서 확인합니다.</p></div>' +
+    var html = '<div class="page-head"><div><h2>자료실</h2><p>공고문, 사업계획서 양식, 사업설명회·작성 가이드라인, 회의자료를 한곳에서 확인합니다. 파일은 <b>TF 명단에 이메일이 등록된 계정</b>으로 로그인한 구글 계정에서 열람·다운로드할 수 있습니다.</p></div>' +
       (isAdmin ? '<button class="btn primary" data-act="editRes">+ 자료 등록</button>' : '') + '</div>';
     html += '<div class="grid g2" style="align-items:start">' + Object.keys(cats).map(function (c) {
       return '<div class="card"><h3>' + esc(c) + ' <span class="badge gray">' + cats[c].length + '</span></h3>' + cats[c].map(function (r) {
@@ -832,7 +832,9 @@
       '<dt>관리자</dt><dd class="small">' + esc(cfg.ADMIN_EMAILS) + '</dd>' +
       '<dt>제출 정책</dt><dd class="small">' + (cfg.SUBMIT_POLICY === 'tf' ? 'TF명단 등록 계정만 제출' : esc(cfg.ALLOWED_DOMAIN || '') + ' 계정 누구나 제출(부서 선택)') + '</dd></dl>' +
       '<p class="help">관리자 추가·마감일·공지 문구 등 스프레드시트를 직접 고친 경우 최대 10분 뒤 자동 반영됩니다. 바로 반영하려면 ↓</p>' +
-      '<button class="btn sm" data-act="refreshCache">🔄 캐시 새로고침 (시트 변경 즉시 반영)</button></div>' +
+      '<button class="btn sm" data-act="refreshCache">🔄 캐시 새로고침 (시트 변경 즉시 반영)</button>' +
+      '<p class="help" style="margin-top:12px">자료실 파일은 <b>TF 명단에 이메일이 등록된 사람</b>(비활성 제외)과 관리자·증빙총괄이 열람·다운로드할 수 있습니다. TF 명단을 저장할 때마다 자동으로 맞춰지며, 시트를 직접 고쳤다면 ↓</p>' +
+      '<button class="btn sm" data-act="syncLib">📚 자료실 권한 동기화</button></div>' +
       '<div class="card"><h3>부서 관리 <button class="btn sm" data-act="editDept">+ 부서 추가</button></h3><div class="table-wrap"><table><thead><tr><th>부서명</th><th>약칭</th><th>구분</th><th class="num">배정</th><th></th></tr></thead><tbody>' +
       d.depts.map(function (dp) { return '<tr' + (dp.active === 'N' ? ' style="opacity:.5"' : '') + '><td>' + esc(dp.name) + '</td><td>' + esc(dp.short) + '</td><td class="small">' + esc(dp.type) + '</td><td class="num">' + deptItems(dp.id).length + '</td><td><button class="btn sm" data-act="editDept" data-id="' + esc(dp.id) + '">수정</button></td></tr>'; }).join('') +
       '</tbody></table></div></div></div>' +
@@ -960,7 +962,11 @@
   }
   function save(action, payload, msg, btn) {
     if (btn) { btn.disabled = true; btn.textContent = '저장 중…'; }
-    return write(action, payload).then(function () { closeModal(); toast(msg || '저장되었습니다.'); })
+    return write(action, payload).then(function (r) {
+      closeModal();
+      if (r && r.shareFailed && r.shareFailed.length) toast((msg || '저장되었습니다.') + ' · 자료실 권한 부여 실패: ' + r.shareFailed.join(', ') + ' (구글 계정 이메일인지 확인)', true);
+      else toast(msg || '저장되었습니다.');
+    })
       .catch(function (e) { toast(e, true); if (btn) { btn.disabled = false; btn.textContent = '저장'; } });
   }
 
@@ -1066,6 +1072,12 @@
             '<p><b>' + esc(r.copied) + '개</b> 파일을 목차 순서대로 복사했습니다.' + (r.notHangul ? ' <span class="badge orange">한글 파일 아님 ' + r.notHangul + '</span>' : '') + '</p>' +
             '<p><a class="btn primary" href="' + esc(r.folderUrl) + '" target="_blank">📁 ' + esc(r.folderName) + ' 폴더 열기</a> <a class="btn" href="' + esc(r.sheetUrl) + '" target="_blank">📋 합본 순서표</a></p>' + miss +
             '<p class="help">폴더를 PC로 내려받아 tools/hwpx_merge.py(또는 합치기.bat)로 합치면 파일명 앞 4자리 번호 순서대로 한 파일이 됩니다.</p>');
+        }).catch(function (x) { toast(x, true); }).then(function () { rerender(); });
+        break;
+      case 'syncLib':
+        el.disabled = true; el.textContent = '동기화 중…';
+        write('syncLibrary', {}).then(function (r) {
+          toast('자료실 권한 동기화: 신규 ' + r.shared.length + '명 · 회수 ' + r.removed.length + '명' + (r.shareFailed.length ? ' · 실패 ' + r.shareFailed.join(', ') : ''), r.shareFailed.length > 0);
         }).catch(function (x) { toast(x, true); }).then(function () { rerender(); });
         break;
       case 'refreshCache': save('refreshCache', {}, '시트의 최신 내용을 반영했습니다.', el); break;

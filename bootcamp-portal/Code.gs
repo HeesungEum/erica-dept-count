@@ -434,7 +434,7 @@ API_.saveEvidenceManagers = function (p, user, cfg) {
   if (!Db.update('config', 'key', 'EVIDENCE_EMAILS', { value: value })) {
     Db.insert('config', { key: 'EVIDENCE_EMAILS', value: value, note: '증빙총괄담당자 이메일(쉼표 구분). 전체 조회·내려받기만 가능, 관리 권한 없음' });
   }
-  var folders = ['SUBMIT_FOLDER_ID', 'EVIDENCE_FOLDER_ID', 'RESOURCE_FOLDER_ID', 'MERGE_FOLDER_ID'].map(function (k) { return cfg[k]; }).filter(String);
+  var folders = ['SUBMIT_FOLDER_ID', 'EVIDENCE_FOLDER_ID', 'MERGE_FOLDER_ID'].map(function (k) { return cfg[k]; }).filter(String);
   var failed = [];
   var adds = list.filter(function (e) { return before.indexOf(e) < 0; });
   var removes = before.filter(function (e) { return list.indexOf(e) < 0; });
@@ -444,6 +444,10 @@ API_.saveEvidenceManagers = function (p, user, cfg) {
     adds.forEach(function (e) { try { f.addViewer(e); } catch (x) { if (failed.indexOf(e) < 0) failed.push(e); } });
     removes.forEach(function (e) { try { f.removeViewer(e); } catch (x) { /* 이미 없음 */ } });
   });
+  // 자료실 폴더는 TF·관리자와 함께 syncLibraryAccess_에서 관리
+  var cfg2 = {}; Object.keys(cfg).forEach(function (k) { cfg2[k] = cfg[k]; }); cfg2.EVIDENCE_EMAILS = value;
+  var lib = syncLibraryAccess_(cfg2);
+  lib.failed.forEach(function (e) { if (failed.indexOf(e) < 0) failed.push(e); });
   log_(user, 'evidence.managers', value);
   return { emails: list, shareFailed: failed };
 };
@@ -481,6 +485,9 @@ API_.saveTf = function (p, user, cfg) {
     Db.insert('tf', rec);
     log_(user, 'tf.add', rec.deptId + ' ' + rec.name);
   }
+  // 자료실 열람·다운로드 권한을 TF 명단과 맞춤(이메일이 새로 생기거나 비활성·변경된 경우)
+  var lib = syncLibraryAccess_(cfg);
+  return { shareFailed: lib.failed };
 };
 
 /* ───────────────────────── 참여교수 ───────────────────────── */
@@ -670,6 +677,48 @@ API_.saveDept = function (p, user) {
 };
 
 /* ───────────────────────── 자료실 ───────────────────────── */
+
+/**
+ * 자료실 폴더 접근 권한 동기화: TF 명단(비활성 제외)에 이메일이 등록된 사람, 관리자, 증빙총괄담당자에게
+ * 자료실 폴더의 '보기(열람·다운로드)' 권한을 부여합니다. 명단에서 빠진 사람은 이 기능이 부여했던 권한만 회수합니다.
+ * 폴더 단위라 이후 올리는 파일에도 자동 적용됩니다. 반환: { shared:[신규 부여], removed:[회수], failed:[실패] }
+ */
+function syncLibraryAccess_(cfg) {
+  var out = { shared: [], removed: [], failed: [] };
+  if (!cfg.RESOURCE_FOLDER_ID) return out;
+  var folder;
+  try { folder = DriveApp.getFolderById(cfg.RESOURCE_FOLDER_ID); } catch (e) { return out; }
+  var split = function (s) { return String(s || '').toLowerCase().split(/[,\s;]+/).filter(String); };
+  var desired = {};
+  Db.all('tf').forEach(function (t) { if (t.status !== '비활성' && isEmail_(t.email)) desired[String(t.email).trim().toLowerCase()] = 1; });
+  split(cfg.ADMIN_EMAILS).concat(split(cfg.EVIDENCE_EMAILS)).forEach(function (e) { if (isEmail_(e)) desired[e] = 1; });
+  var prev = split(cfg.LIBRARY_SHARED);
+  var keep = [];
+  Object.keys(desired).forEach(function (e) {
+    if (prev.indexOf(e) >= 0) { keep.push(e); return; }
+    try { folder.addViewer(e); keep.push(e); out.shared.push(e); } catch (x) { out.failed.push(e); }
+  });
+  prev.forEach(function (e) {
+    if (desired[e]) return;
+    try { folder.removeViewer(e); } catch (x) { /* 이미 없음 */ }
+    out.removed.push(e);
+  });
+  var value = keep.join(', ');
+  if (value !== split(cfg.LIBRARY_SHARED).join(', ')) {
+    if (!Db.update('config', 'key', 'LIBRARY_SHARED', { value: value })) {
+      Db.insert('config', { key: 'LIBRARY_SHARED', value: value, note: '자료실 폴더 보기 권한이 부여된 계정(자동 관리, 직접 수정 금지)' });
+    }
+  }
+  return out;
+}
+
+/** 관리자: 자료실 권한을 즉시 다시 맞춤 */
+API_.syncLibrary = function (p, user, cfg) {
+  requireAdmin_(user);
+  var r = syncLibraryAccess_(cfg);
+  log_(user, 'library.sync', '부여 ' + r.shared.length + ' / 회수 ' + r.removed.length + ' / 실패 ' + r.failed.length);
+  return { shared: r.shared, removed: r.removed, shareFailed: r.failed };
+};
 
 API_.saveResource = function (p, user, cfg) {
   requireAdmin_(user);
